@@ -153,7 +153,8 @@ internal class PatchHost internal constructor(
 
     /** Who this host is, for an app that fetches its own patch files. */
     fun target(): Map<String, Any?> = synchronized(lock) {
-        mapOf("scope" to host.scope, "signed" to (host.fptcKey != null), "acceptedSeq" to store.high(fingerprint))
+        mapOf("scope" to (host.scope + ("abi" to host.runtimeAbi)),
+            "signed" to (host.fptcKey != null), "acceptedSeq" to store.high(fingerprint))
     }
 
     /**

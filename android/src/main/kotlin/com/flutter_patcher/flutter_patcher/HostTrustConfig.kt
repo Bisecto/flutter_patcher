@@ -18,6 +18,12 @@ internal class HostTrustConfig internal constructor(val scope: Map<String, Strin
     val strategy: String get() = scope.getValue("strategy")
     val fingerprint: String get() = scope.getValue("fingerprint")
 
+    /** ABI of this app process, which may differ from the device's first ABI. */
+    val runtimeAbi: String? get() {
+        val abi = if (Process.is64Bit()) "arm64-v8a" else "armeabi-v7a"
+        return abi.takeIf { it in Build.SUPPORTED_ABIS }
+    }
+
     companion object {
         const val ASSET = "assets/flutter_patcher/host-trust.json"
         val scopeKeys = setOf("application_id", "channel", "flavor", "version_code", "abi", "fingerprint", "strategy")
@@ -32,7 +38,7 @@ internal class HostTrustConfig internal constructor(val scope: Map<String, Strin
                 .toString(Charsets.UTF_8))
             require(host.scope["application_id"] == context.packageName &&
                 host.scope["version_code"] == PatcherConfig.currentVersionCode(context).toString() &&
-                Build.SUPPORTED_ABIS.firstOrNull() == host.scope["abi"]) { "Host policy target" }
+                host.runtimeAbi == host.scope["abi"]) { "Host policy target" }
             host
         }
 
