@@ -15,15 +15,10 @@ import org.json.JSONObject
  */
 internal class HostTrustConfig internal constructor(val scope: Map<String, String>,
     val fptcKey: ByteArray?, val url: String? = null,
-    val supportedAbis: Set<String> = setOf(scope.getValue("abi"))) {
+    val supportedAbis: Set<String> = setOf(scope.getValue("abi")),
+    val runtimeAbi: String? = scope.getValue("abi").takeIf { it != "android" }) {
     val strategy: String get() = scope.getValue("strategy")
     val fingerprint: String get() = scope.getValue("fingerprint")
-
-    /** ABI of this app process, which may differ from the device's first ABI. */
-    val runtimeAbi: String? get() {
-        val abi = if (Process.is64Bit()) "arm64-v8a" else "armeabi-v7a"
-        return abi.takeIf { it in Build.SUPPORTED_ABIS }
-    }
 
     companion object {
         const val ASSET = "assets/flutter_patcher/host-trust.json"
@@ -37,10 +32,11 @@ internal class HostTrustConfig internal constructor(val scope: Map<String, Strin
             require(entry.size in 1..24000) { "Host policy size" }
             val host = parse(CandidateStore.readBounded(apk.getInputStream(entry), 24000, "Host policy")
                 .toString(Charsets.UTF_8))
+            val runtimeAbi = processAbi()
             require(host.scope["application_id"] == context.packageName &&
                 host.scope["version_code"] == PatcherConfig.currentVersionCode(context).toString() &&
-                host.runtimeAbi != null && host.runtimeAbi in host.supportedAbis) { "Host policy target" }
-            host
+                runtimeAbi != null && runtimeAbi in host.supportedAbis) { "Host policy target" }
+            HostTrustConfig(host.scope, host.fptcKey, host.url, host.supportedAbis, runtimeAbi)
         }
 
         /** The packed host trust [text]: policy schema 2, its digest, fingerprint and optional url. */
@@ -88,6 +84,12 @@ internal class HostTrustConfig internal constructor(val scope: Map<String, Strin
             val url = if (wrapper.has("url")) wrapper.getString("url") else null
             require(url == null || url.startsWith("https://") || url.startsWith("http://")) { "Host URL" }
             return HostTrustConfig(scope, key, url, supportedAbis)
+        }
+
+        /** ABI of this app process, which may differ from the device's first ABI. */
+        private fun processAbi(): String? {
+            val abi = if (Process.is64Bit()) "arm64-v8a" else "armeabi-v7a"
+            return abi.takeIf { it in Build.SUPPORTED_ABIS }
         }
 
         private fun canonical(fields: Map<String, String>) = fields.toSortedMap().entries

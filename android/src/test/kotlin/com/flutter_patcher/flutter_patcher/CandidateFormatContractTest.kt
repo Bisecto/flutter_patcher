@@ -25,7 +25,7 @@ class CandidateFormatContractTest {
     private val formats = listOf(BytecodeFormat, LibappFormat)
     private val fp = "ab".repeat(32)
     private val pair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
-    private val host = HostTrustConfig(mapOf("fingerprint" to fp, "strategy" to "so"),
+    private val host = HostTrustConfig(mapOf("fingerprint" to fp, "strategy" to "so", "abi" to "arm64-v8a"),
         pair.public.encoded.takeLast(32).toByteArray())
 
     private fun row(path: String, bytes: ByteArray) = JSONObject()
@@ -39,6 +39,7 @@ class CandidateFormatContractTest {
         val font = byteArrayOf(5)
         val manifest = JSONObject()
             .put("format_version", PatchArchive.FORMAT).put("patch_seq", 7).put("fingerprint", fp)
+            .put("scope", JSONObject().put("abi", "arm64-v8a"))
             .put("code", row(path, code).put("kind", kind))
             .put("assets", JSONArray().put(row("assets/a", asset).put("key", "a")))
             .put("fonts", JSONArray().put(row("fonts/f.otf", font).put("family", "F")))
@@ -74,7 +75,7 @@ class CandidateFormatContractTest {
                 File(root, "older").mkdir()
                 val meta = JSONObject().put("fingerprint", fp).put("seq", 7L)
                     .put("sha256", PatchEnvelope.digest(bytes))
-                format.install(root, meta, bytes, 7)
+                format.install(root, meta, bytes, 7, "arm64-v8a")
                 val owned = format.owned(meta)
                 assertEquals(owned + "older", root.list()!!.toSet(), format.strategy)
                 assertEquals(format.loadsBeforeEngine, format.code(root, meta) != null, format.strategy)
@@ -103,7 +104,7 @@ class CandidateFormatContractTest {
         val root = Files.createTempDirectory("format-offer").toFile()
         try {
             val meta = JSONObject().put("fingerprint", fp).put("seq", 7L).put("sha256", PatchEnvelope.digest(bytes))
-            BytecodeFormat.install(root, meta, bytes, 7)
+            BytecodeFormat.install(root, meta, bytes, 7, "arm64-v8a")
             assertEquals(PatchEnvelope.digest(bytes, 0, PatchEnvelope.HEADER), meta.getString("header_sha256"))
             val entries = BytecodeFormat.offer(root, meta, host)["entries"] as Map<*, *>
             assertEquals(setOf("patch_manifest.json", "module.bc", "assets/a", "fonts/f.otf"), entries.keys)

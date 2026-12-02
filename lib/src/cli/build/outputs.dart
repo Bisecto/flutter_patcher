@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import '../core.dart';
@@ -24,16 +25,13 @@ Future<Map<String, dynamic>> verifyBuildPackage(
 }) async {
   const code = 'BUILD_APK_INVALID';
   final package = AndroidPackage.of(path);
-  final abis = expectedAbis ?? (package == AndroidPackage.appbundle &&
-          expectedHostTrust != null
-      ? const {'armeabi-v7a', 'arm64-v8a'}
-      : const {'arm64-v8a'});
+  final abis =
+      expectedAbis ??
+      (package == AndroidPackage.appbundle && expectedHostTrust != null
+          ? const {'armeabi-v7a', 'arm64-v8a'}
+          : const {'arm64-v8a'});
   // Reuse the verified archive for libapp and resources instead of decoding three times.
-  final archive = await verifyAndroidEngine(
-    path,
-    engine,
-    requiredAbis: abis,
-  );
+  final archive = await verifyAndroidEngine(path, engine, requiredAbis: abis);
   final trustAssets = archive
       .where((file) => file.name == 'assets/flutter_patcher/host-trust.json')
       .toList();

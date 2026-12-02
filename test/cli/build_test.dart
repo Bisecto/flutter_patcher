@@ -203,11 +203,16 @@ void main() {
     final script = File(p.join(home, 'init.d', 'flutter_patcher.gradle'));
     await installInitScript(home);
     expect(await script.readAsString(), initScript);
-    expect(initScript, contains("abiFilters.add('arm64-v8a')"));
+    expect(
+      initScript,
+      contains(
+        'patcherAbis.each { abi -> android.defaultConfig.ndk.abiFilters.add(abi) }',
+      ),
+    );
     expect(initScript, contains("getenv('FLUTTER_PATCHER_ENGINE_SYMBOLS')"));
     expect(
       initScript,
-      contains("'com.android.tools.build.debugsymbols/arm64-v8a'"),
+      contains("'com.android.tools.build.debugsymbols/' + abi"),
     );
     // An older flutter_patcher's script gives way to this one's.
     await script.writeAsString('// stale');
@@ -258,21 +263,42 @@ BUILD FAILED in 1m 27s
       final root = (await Directory.systemTemp.createTemp('build-symbols-'))
           .path;
       addTearDown(() => Directory(root).delete(recursive: true));
-      final library = utf8.encode('stripped libflutter.so');
-      final jar = File(p.join(root, 'engine.jar'));
-      await jar.writeAsBytes(
+      final arm = utf8.encode('stripped arm libflutter.so');
+      final arm64 = utf8.encode('stripped arm64 libflutter.so');
+      final armJar = File(p.join(root, 'engine-arm.jar'));
+      final arm64Jar = File(p.join(root, 'engine-arm64.jar'));
+      await armJar.writeAsBytes(
         ZipEncoder().encodeBytes(
-          Archive()..addFile(
-            ArchiveFile.bytes('lib/arm64-v8a/libflutter.so', library),
-          ),
+          Archive()
+            ..addFile(ArchiveFile.bytes('lib/armeabi-v7a/libflutter.so', arm)),
         ),
       );
-      final path = await writeEngineSymbols(jar.path, p.join(root, 'out'));
-      expect(p.basename(path), 'libflutter.so.sym');
-      expect(await File(path).readAsBytes(), library);
-      await jar.writeAsBytes(ZipEncoder().encodeBytes(Archive()));
+      await arm64Jar.writeAsBytes(
+        ZipEncoder().encodeBytes(
+          Archive()
+            ..addFile(ArchiveFile.bytes('lib/arm64-v8a/libflutter.so', arm64)),
+        ),
+      );
+      final symbols = p.join(root, 'out');
+      final path = await writeEngineSymbols({
+        'armeabi-v7a': armJar.path,
+        'arm64-v8a': arm64Jar.path,
+      }, symbols);
+      expect(path, symbols);
+      expect(
+        await File(p.join(path, 'libflutter-armeabi-v7a.so.sym')).readAsBytes(),
+        arm,
+      );
+      expect(
+        await File(p.join(path, 'libflutter-arm64-v8a.so.sym')).readAsBytes(),
+        arm64,
+      );
+      await armJar.writeAsBytes(ZipEncoder().encodeBytes(Archive()));
       await expectLater(
-        writeEngineSymbols(jar.path, p.join(root, 'out')),
+        writeEngineSymbols({
+          'armeabi-v7a': armJar.path,
+          'arm64-v8a': arm64Jar.path,
+        }, symbols),
         throwsA(isA<Failure>()),
       );
     },

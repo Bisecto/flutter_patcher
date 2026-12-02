@@ -211,7 +211,7 @@ void main() {
     );
   });
   final mutations = <String, void Function(Map<String, dynamic>)>{
-    'unknown schema': (m) => m['schema'] = 3,
+    'unknown schema': (m) => m['schema'] = 4,
     'tools schema 2': (m) => m['schema'] = 1,
     'mixed engine': (m) => m['engine_commit'] = 'f' * 40,
     'wrong Flutter': (m) => m['flutter_version'] = '3.47.1',
@@ -299,7 +299,11 @@ void main() {
     await apk.writeAsBytes(fixture.bytes['libflutter-arm64_v8a-release.jar']!);
     await verifyAndroidEngine(apk.path, fixture.engine);
     final wrong = copy(fixture.engine);
-    wrong['files'][0]['contents'][0]['sha256'] = wrong['files'][0]['sha256'];
+    wrong['files'].firstWhere(
+      (row) => row['role'] == 'engine',
+    )['contents'][0]['sha256'] = wrong['files'].firstWhere(
+      (row) => row['role'] == 'engine',
+    )['sha256'];
     await expectLater(
       verifyAndroidEngine(apk.path, wrong),
       throwsA(failure('ENGINE_INJECTION_FAILED')),

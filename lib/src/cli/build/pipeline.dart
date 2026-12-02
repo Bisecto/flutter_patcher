@@ -82,7 +82,8 @@ class BuildRequest {
 
   /// What an Android host is packaged as; the host is the same either way.
   final AndroidPackage package;
-  String get androidTargetAbi => androidAbi ??
+  String get androidTargetAbi =>
+      androidAbi ??
       (hostPolicy.fields['abi'] == 'armeabi-v7a' ? 'armeabi-v7a' : 'arm64-v8a');
 
   /// `android` or `ios`, from the host policy's ABI.
@@ -109,8 +110,7 @@ class BuildRequest {
       platform != 'android' ||
           (package == AndroidPackage.appbundle
               ? hostPolicy.fields['abi'] == 'android'
-              : hostPolicy.fields['abi'] != 'android' ||
-                    androidAbi != null),
+              : hostPolicy.fields['abi'] != 'android' || androidAbi != null),
       'BUILD_CONFIG_INVALID',
       'Android app bundles use an android multi-ABI policy; APK hosts use one ABI.',
     );
@@ -590,13 +590,15 @@ class BuildPipeline {
         final hash = abiLibappHashes[abi];
         if (hash != null) receipt['libapp_sha256'] = hash;
         await writeObject(p.join(baseline, 'build_receipt.json'), receipt);
-        archivedByAbi.add(await baselines.save(
-          baseline,
-          metadata,
-          flavor: request.flavor ?? 'default',
-          versionCode: apkInfo['version_code'] as String,
-          abi: abi,
-        ));
+        archivedByAbi.add(
+          await baselines.save(
+            baseline,
+            metadata,
+            flavor: request.flavor ?? 'default',
+            versionCode: apkInfo['version_code'] as String,
+            abi: abi,
+          ),
+        );
       }
       final archived = archivedByAbi.firstWhere(
         (row) => row['abi'] == 'arm64-v8a',
@@ -755,15 +757,17 @@ class BuildPipeline {
         if (abiLibappHashes[abi] case final hash?) {
           receipt['libapp_sha256'] = hash;
         }
-        archivedByAbi.add(await baselines.saveSo(
-          release,
-          receipt,
-          policy,
-          flutterVersion: sdk.version,
-          engineCommit: sdk.engine,
-          buildId: engine['build_id'] as String,
-          abi: abi,
-        ));
+        archivedByAbi.add(
+          await baselines.saveSo(
+            release,
+            receipt,
+            policy,
+            flutterVersion: sdk.version,
+            engineCommit: sdk.engine,
+            buildId: engine['build_id'] as String,
+            abi: abi,
+          ),
+        );
       }
       final archived = archivedByAbi.firstWhere(
         (row) => row['abi'] == 'arm64-v8a',
@@ -850,7 +854,7 @@ class BuildPipeline {
       'fingerprint': identity,
       'policy_sha256': policy.digest,
       if (platformOfAbi[policy.fields['abi']] == 'android')
-        'supported_abis': supportedAbis ?? [policy.fields['abi']],
+        'supported_abis': supportedAbis ?? [policy.fields['abi']!],
       'url': ?url,
     });
     if (platformOfAbi[policy.fields['abi']] == 'ios') {

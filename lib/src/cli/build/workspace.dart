@@ -307,18 +307,29 @@ gradle.beforeProject { project ->
 /// name; the engine release ships no symbol table, so the stripped
 /// libflutter.so of the engine [jar] stands in: it is the bundle's own
 /// library, with the same build ID, and only its exported symbols.
-Future<String> writeEngineSymbols(Map<String, String> jars, String directory) async {
+Future<String> writeEngineSymbols(
+  Map<String, String> jars,
+  String directory,
+) async {
   await rejectLinks(directory);
   await Directory(directory).create(recursive: true);
   for (final abi in ['armeabi-v7a', 'arm64-v8a']) {
     final path = p.join(directory, 'libflutter-$abi.so.sym');
     await rejectLinks(path);
     final jar = jars[abi];
-    require(jar != null, 'ENGINE_INJECTION_FAILED', 'The engine jar for $abi is missing.');
+    require(
+      jar != null,
+      'ENGINE_INJECTION_FAILED',
+      'The engine jar for $abi is missing.',
+    );
     final library = ZipDecoder()
-        .decodeBytes(await File(jar).readAsBytes())
+        .decodeBytes(await File(jar!).readAsBytes())
         .findFile('lib/$abi/libflutter.so');
-    require(library != null, 'ENGINE_INJECTION_FAILED', 'The engine jar has no $abi libflutter.so: $jar');
+    require(
+      library != null,
+      'ENGINE_INJECTION_FAILED',
+      'The engine jar has no $abi libflutter.so: $jar',
+    );
     await File(path).writeAsBytes(library!.content);
   }
   return directory;
