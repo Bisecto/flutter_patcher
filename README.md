@@ -4,7 +4,7 @@
 </picture>
 
 [![pub package](https://img.shields.io/pub/v/flutter_patcher.svg)](https://pub.dev/packages/flutter_patcher)
-[![ci](https://github.com/xuelinger2333/flutter_patcher/actions/workflows/ci.yml/badge.svg)](https://github.com/xuelinger2333/flutter_patcher/actions/workflows/ci.yml)
+[![ci](https://github.com/Bisecto/flutter_patcher/actions/workflows/ci.yml/badge.svg)](https://github.com/Bisecto/flutter_patcher/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 **English** | [简体中文](README-zh.md)
@@ -27,11 +27,13 @@ Changes to native code or to the Flutter version still need a store release.
 
 | For | You need |
 |---|---|
-| Android devices | Android 9 (API 28) or later, `arm64-v8a`. On Android 7 and 8 the app runs as built, without patches |
+| Android devices | Android 7 (API 24) or later, `arm64-v8a`. API 24–27 support is experimental and requires device validation |
 | iOS devices | iOS 13 or later |
 | `build android` | Linux x64, Windows x64 or an Apple Silicon Mac |
 | `build ios` | An Apple Silicon Mac with Xcode |
 | `patch android`, `patch ios` | Any of the computers above |
+
+Android patch delivery is currently built for `arm64-v8a`; 32-bit Android devices are not supported. Builds fetch engine artifacts from the [Bisecto artifacts fork](https://github.com/Bisecto/flutter_patcher_artifacts). That repository must publish matching releases before builds can download those artifacts.
 
 ## What can be patched
 

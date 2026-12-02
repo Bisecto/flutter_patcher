@@ -73,8 +73,9 @@ android {
         minSdk = 24
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
-        // ABI 白名单：覆盖主流 Android 设备。Flutter 默认只出 arm64-v8a，
-        // 但插件要兼容 32 位旧机型和 x86_64 模拟器。
+        // These ABIs let the plugin's native helper compile for common hosts.
+        // flutter_patcher's current engine, policy and patch pipeline still
+        // support Android app hosts only on arm64-v8a.
         ndk {
             abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86_64'
         }

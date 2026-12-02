@@ -26,9 +26,9 @@ import 'serve/command.dart';
 import 'version.dart';
 
 const releaseBase =
-    'https://github.com/xuelinger2333/flutter_patcher_artifacts/releases/download';
+    'https://github.com/Bisecto/flutter_patcher_artifacts/releases/download';
 const releaseIndex =
-    'https://raw.githubusercontent.com/xuelinger2333/flutter_patcher_artifacts/main/index.json';
+    'https://raw.githubusercontent.com/Bisecto/flutter_patcher_artifacts/main/index.json';
 
 ArgParser environmentOptions() => ArgParser()
   ..addFlag('help', abbr: 'h', negatable: false)

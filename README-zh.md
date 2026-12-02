@@ -4,7 +4,7 @@
 </picture>
 
 [![pub package](https://img.shields.io/pub/v/flutter_patcher.svg)](https://pub.dev/packages/flutter_patcher)
-[![ci](https://github.com/xuelinger2333/flutter_patcher/actions/workflows/ci.yml/badge.svg)](https://github.com/xuelinger2333/flutter_patcher/actions/workflows/ci.yml)
+[![ci](https://github.com/Bisecto/flutter_patcher/actions/workflows/ci.yml/badge.svg)](https://github.com/Bisecto/flutter_patcher/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 [English](README.md) | **简体中文**
@@ -27,11 +27,13 @@ flutter_patcher 是一个带命令行工具的 Flutter 插件：
 
 | 用途 | 需要 |
 |---|---|
-| Android 设备 | Android 9（API 28）或更新版本，`arm64-v8a` |
+| Android 设备 | Android 7（API 24）或更新版本，`arm64-v8a`。API 24–27 支持仍属实验阶段，需在设备上验证 |
 | iOS 设备 | iOS 13 或更新版本 |
 | `build android` | Linux x64、Windows x64 或 Apple Silicon Mac |
 | `build ios` | 装有 Xcode 的 Apple Silicon Mac |
 | `patch android`、`patch ios` | 以上任意一种电脑 |
+
+Android 补丁目前仅支持 `arm64-v8a`，不支持 32 位 Android 设备。构建会从 [Bisecto artifacts fork](https://github.com/Bisecto/flutter_patcher_artifacts) 下载引擎文件；该仓库需要先发布对应版本的文件。
 
 ## 可更新范围
 

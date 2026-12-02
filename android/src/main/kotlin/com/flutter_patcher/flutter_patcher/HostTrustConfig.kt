@@ -1,10 +1,10 @@
 package com.flutter_patcher.flutter_patcher
 
-import android.annotation.SuppressLint
-import android.app.Application
+import android.app.ActivityManager
 import android.content.Context
 import android.os.Build
-import java.util.Base64
+import android.os.Process
+import java.io.FileInputStream
 import java.util.zip.ZipFile
 import org.json.JSONObject
 
@@ -25,8 +25,8 @@ internal class HostTrustConfig internal constructor(val scope: Map<String, Strin
 
         fun load(context: Context): HostTrustConfig? = ZipFile(context.applicationInfo.sourceDir).use { apk ->
             val entry = apk.getEntry(ASSET) ?: return@use null
-            // Fail closed: a patchable host below API 28 runs its original app.
-            check(Build.VERSION.SDK_INT >= 28) { "Patchable host requires Android API 28+" }
+            // Keep compatibility with API 24+; Flutter artifacts currently target arm64 only.
+            check(Build.VERSION.SDK_INT >= 24) { "Patchable host requires Android API 24+" }
             require(entry.size in 1..24000) { "Host policy size" }
             val host = parse(CandidateStore.readBounded(apk.getInputStream(entry), 24000, "Host policy")
                 .toString(Charsets.UTF_8))
@@ -37,7 +37,6 @@ internal class HostTrustConfig internal constructor(val scope: Map<String, Strin
         }
 
         /** The packed host trust [text]: policy schema 2, its digest, fingerprint and optional url. */
-        @SuppressLint("NewApi") // java.util.Base64 (API 26) runs only after the API 28 check.
         fun parse(text: String): HostTrustConfig {
             val wrapper = JSONObject(text)
             val policyText = wrapper.getString("policy")
@@ -59,8 +58,9 @@ internal class HostTrustConfig internal constructor(val scope: Map<String, Strin
                 scope.getValue("version_code").toLong() <= 2100000000) { "Version code" }
             require(scope["abi"] == "arm64-v8a" && scope["strategy"] in setOf("bytecode", "so")) { "ABI/strategy" }
             val key = policy.getValue("fptc_key").takeIf { it != "-" }?.let {
-                Base64.getDecoder().decode(it).also { bytes ->
-                    require(bytes.size == 32 && Base64.getEncoder().encodeToString(bytes) == it) { "Host key encoding" }
+                require(Regex("[A-Za-z0-9+/]{43}=").matches(it)) { "Host key encoding" }
+                decodeCanonicalKey(it).also { bytes ->
+                    require(bytes.size == 32) { "Host key encoding" }
                 }
             }
             // Where `build` was told devices download patches; outside the policy and its hash.
@@ -72,9 +72,44 @@ internal class HostTrustConfig internal constructor(val scope: Map<String, Strin
         private fun canonical(fields: Map<String, String>) = fields.toSortedMap().entries
             .joinToString(",", "{", "}") { "\"${it.key}\":\"${it.value}\"" }
 
+        private fun decodeCanonicalKey(value: String): ByteArray {
+            require(Regex("[A-Za-z0-9+/]{43}=").matches(value)) { "Host key encoding" }
+            val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+            val bytes = ByteArray(32)
+            var output = 0
+            for (offset in 0 until value.length step 4) {
+                val a = alphabet.indexOf(value[offset])
+                val b = alphabet.indexOf(value[offset + 1])
+                val c = if (value[offset + 2] == '=') 0 else alphabet.indexOf(value[offset + 2])
+                val d = if (value[offset + 3] == '=') 0 else alphabet.indexOf(value[offset + 3])
+                require(a >= 0 && b >= 0 && c >= 0 && d >= 0) { "Host key encoding" }
+                bytes[output++] = ((a shl 2) or (b shr 4)).toByte()
+                if (value[offset + 2] != '=') bytes[output++] = ((b shl 4) or (c shr 2)).toByte()
+                if (value[offset + 3] != '=') bytes[output++] = ((c shl 6) or d).toByte()
+            }
+            require(output == 32 && (alphabet.indexOf(value[42]) and 0x03) == 0) { "Host key encoding" }
+            return bytes
+        }
+
         fun requireOwner(context: Context) {
-            require(Build.VERSION.SDK_INT >= 28 && Application.getProcessName() == context.packageName) {
-                "Patches are managed by the default application process on API 28+"
+            val processName = if (Build.VERSION.SDK_INT >= 28) {
+                android.app.Application.getProcessName()
+            } else {
+                runCatching {
+                    FileInputStream("/proc/self/cmdline").use { input ->
+                        val bytes = ByteArray(256)
+                        val count = input.read(bytes)
+                        if (count <= 0) null else bytes.copyOf(count)
+                            .takeWhile { it != 0.toByte() }.toByteArray().toString(Charsets.UTF_8)
+                    }
+                }.getOrNull()?.takeIf { it.isNotBlank() }
+                    ?: run {
+                        val manager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+                        manager?.runningAppProcesses?.firstOrNull { it.pid == Process.myPid() }?.processName
+                    }
+            }
+            require(processName == context.packageName) {
+                "Patches are managed only by the default application process"
             }
         }
     }
