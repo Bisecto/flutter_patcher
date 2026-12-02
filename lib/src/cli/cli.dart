@@ -108,6 +108,11 @@ ArgParser parser() {
           'apply it drop their patch and run the installed version.',
     )
     ..addOption('project')
+    ..addOption(
+      'abi',
+      allowed: ['arm64-v8a', 'armeabi-v7a', 'ios-arm64'],
+      help: 'Android target ABI for this patch; publish one patch per ABI.',
+    )
     ..addOption('target', defaultsTo: 'lib/main.dart')
     ..addOption('out')
     ..addOption(

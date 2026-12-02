@@ -74,6 +74,7 @@ class LibappProducer implements CodeProducer {
       flavor: req.flavor == 'default' ? null : req.flavor,
       versionCode: req.minBuild.toString(),
       hostPolicy: policy,
+      androidAbi: req.abi,
     );
     final host = p.join(work, 'host');
     await Directory(host).create();
@@ -83,6 +84,7 @@ class LibappProducer implements CodeProducer {
       host,
       policy,
       fingerprint,
+      supportedAbis: [req.abi],
     );
     final target = await writeBootstrapEntry(
       run.project,

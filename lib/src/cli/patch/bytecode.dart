@@ -325,7 +325,9 @@ class BytecodeProducer implements CodeProducer {
           '--release',
           '--no-pub',
           '--target-platform',
-          req.platform == 'ios' ? 'ios' : 'android-arm64',
+          req.platform == 'ios'
+              ? 'ios'
+              : (req.abi == 'armeabi-v7a' ? 'android-arm' : 'android-arm64'),
           '--target',
           run.target,
           ...options,

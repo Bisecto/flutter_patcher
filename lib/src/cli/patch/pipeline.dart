@@ -38,7 +38,7 @@ class PatchRequest {
 
   /// `android` or `ios`; must match the release's host policy.
   final String platform;
-  String get abi => platform == 'ios' ? 'ios-arm64' : 'arm64-v8a';
+  final String abi;
 
   /// Optional; when given it must match the resolved release, and it selects
   /// a legacy baseline that has no release binding.
@@ -58,11 +58,15 @@ class PatchRequest {
     this.target,
     this.defines = const {},
     this.platform = 'android',
+    this.abi = 'arm64-v8a',
     this.offline = false,
   });
   Future<void> validate() async {
     require(
       (fingerprint == null || baselineHash.hasMatch(fingerprint!)) &&
+          (platform == 'android'
+              ? const ['arm64-v8a', 'armeabi-v7a'].contains(abi)
+              : abi == 'ios-arm64') &&
           RegExp('^$scopeNamePattern\$').hasMatch(flavor) &&
           moduleId > 0 &&
           moduleId <= (1 << 52) &&
@@ -469,7 +473,7 @@ class PatchPipeline {
       final output = await writeOutput(req, draft, seal, {
         'status': 'patch_created',
         // The host this patch is for, which names its file.
-        'scope': hostScope(policy, resolved.fingerprint),
+        'scope': hostScope(policy, resolved.fingerprint, abi: req.abi),
         // The host's patch key, or `-`: whether this patch must be signed.
         'patch_key': policy.patchKey,
         'platform': req.platform,
@@ -595,7 +599,13 @@ Future<HostPolicy> hostPolicyOf(ResolvedRelease resolved) async =>
     );
 
 /// The host of [policy] built as [fingerprint], which names its files.
-Map<String, String> hostScope(HostPolicy policy, String fingerprint) => {
+Map<String, String> hostScope(
+  HostPolicy policy,
+  String fingerprint, {
+  String? abi,
+}) => {
   for (final key in scopeKeys)
-    key: key == 'fingerprint' ? fingerprint : policy.fields[key]!,
+    key: key == 'fingerprint'
+        ? fingerprint
+        : (key == 'abi' ? abi ?? policy.fields[key]! : policy.fields[key]!),
 };

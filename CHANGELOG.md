@@ -846,3 +846,15 @@ First public release (Android-only beta).
   startup sequence.
 - `doc/api-reference.md`: full API reference.
 - `doc/crash-protection.md`: breaker and rollback strategy.
+### One app bundle for 32-bit and 64-bit Android
+
+**Changed** · CLI, Android · 2026-12-02 · unreleased
+
+- `build appbundle` now packages ARMv7 and ARM64 Flutter engine, app and
+  Patcher runtime libraries. The packaged host trust explicitly lists both
+  ABIs, and the Android runtime accepts a process only when its ABI is on that
+  list.
+- `patch android --abi armeabi-v7a` selects the 32-bit baseline and compiler;
+  the default remains `arm64-v8a`. Publish a patch per ABI so each device gets
+  a patch whose native code matches its process.
+- API 24–27 remains experimental until physical-device coverage is completed.

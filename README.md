@@ -27,13 +27,13 @@ Changes to native code or to the Flutter version still need a store release.
 
 | For | You need |
 |---|---|
-| Android devices | Android 7 (API 24) or later, `arm64-v8a`. API 24–27 support is experimental and requires device validation |
+| Android devices | Android 7 (API 24) or later, `armeabi-v7a` or `arm64-v8a`. API 24–27 support is experimental and requires device validation |
 | iOS devices | iOS 13 or later |
 | `build android` | Linux x64, Windows x64 or an Apple Silicon Mac |
 | `build ios` | An Apple Silicon Mac with Xcode |
 | `patch android`, `patch ios` | Any of the computers above |
 
-Android patch delivery is currently built for `arm64-v8a`; 32-bit Android devices are not supported. Builds fetch engine artifacts from the [Bisecto artifacts fork](https://github.com/Bisecto/flutter_patcher_artifacts). That repository must publish matching releases before builds can download those artifacts.
+`build appbundle` packages both Android ARM ABIs. To create a patch for 32-bit devices, run `patch android --abi armeabi-v7a`; the default is `arm64-v8a`, so publish one patch for each ABI you support. Builds fetch engine artifacts from the [Bisecto artifacts fork](https://github.com/Bisecto/flutter_patcher_artifacts). That repository must publish matching releases before builds can download those artifacts.
 
 ## What can be patched
 

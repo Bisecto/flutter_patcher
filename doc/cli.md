@@ -77,7 +77,7 @@ dart run flutter_patcher build android --dart-define=API_URL=https://api.example
 dart run flutter_patcher build android --android-project-arg=store=play
 ```
 
-`build android` makes an APK and `build appbundle` an Android App Bundle. They take the same options and make the same host, so `patch android` patches either. Either package carries native code for `arm64-v8a` only, the one ABI a host runs on, so devices of other ABIs cannot install it.
+`build android` makes an APK; `build appbundle` makes an Android App Bundle containing both `armeabi-v7a` and `arm64-v8a`. The app bundle archives separate host baselines for each ABI. Build the AAB when one Play Store upload should serve both 32-bit and 64-bit devices.
 
 **Common options**
 
@@ -166,6 +166,7 @@ Compares the current source with a released host's baseline and writes the host'
 
 ```bash
 dart run flutter_patcher patch android
+dart run flutter_patcher patch android --abi armeabi-v7a # 32-bit devices
 dart run flutter_patcher patch ios                  # On any supported computer
 dart run flutter_patcher patch android --withdraw
 dart run flutter_patcher patch android --dart-define=API_URL=https://api2.example.com
@@ -180,6 +181,10 @@ dart run flutter_patcher patch android --dart-define=API_URL=https://api2.exampl
 
 These keep the host's values and cannot be changed by `patch`, so it has no options for them: the strategy, the channel, the patch key, the `FLUTTER_*` defines `build` sets itself, whether icon fonts are subset, and the `flutter build` options. For example, after you change `version` in `pubspec.yaml`, `FLUTTER_BUILD_NAME` in the patch stays the same.
 
+An app bundle has separate ARM32 and ARM64 AOT baselines. Run `patch android`
+for ARM64 and `patch android --abi armeabi-v7a` for ARM32, then publish each
+patch to the matching runtime target.
+
 **Options**
 
 | Option | Description | Default |
@@ -191,6 +196,7 @@ These keep the host's values and cannot be changed by `patch`, so it has no opti
 | `--dart-define-from-file <file>` | The same, from a JSON or `.env` file | The host's defines |
 | `--assets <key>` | Overrides only these asset keys; repeatable | Every changed asset |
 | `--target <file>` | Entry file; it must be the one `build` used | The host's entry file |
+| `--abi <abi>` | Android target for this patch: `arm64-v8a` or `armeabi-v7a`; iOS accepts `ios-arm64` | `arm64-v8a` on Android; `ios-arm64` on iOS |
 | `--out <dir>` | Output directory; it must not exist | `.dart_tool/flutter_patcher/patches/<timestamp>/` |
 | `--baseline-store <uri>` | Reads the baseline here | `baseline_store` in `flutter_patcher.yaml` |
 
