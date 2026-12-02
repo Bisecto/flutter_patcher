@@ -34,7 +34,7 @@ internal class PatchArchive private constructor(
         private const val MAX_ENTRY = 64 * 1024 * 1024
 
         /** Reads a libapp payload the envelope of [fingerprint] and [seq] signed. */
-        fun readLibapp(payload: ByteArray, fingerprint: String, seq: Long): PatchArchive {
+        fun readLibapp(payload: ByteArray, fingerprint: String, seq: Long, abi: String? = null): PatchArchive {
             val files = LinkedHashMap<String, Entry>()
             ZipInputStream(ByteArrayInputStream(payload)).use { zip ->
                 while (true) {
@@ -45,7 +45,7 @@ internal class PatchArchive private constructor(
                     files[entry.name] = Entry(bytes, 0, bytes.size)
                 }
             }
-            return vouched(files, fingerprint, seq, "libapp", CODE)
+            return vouched(files, fingerprint, seq, "libapp", CODE, abi)
         }
 
         /**
@@ -54,17 +54,19 @@ internal class PatchArchive private constructor(
          * ranges, and checks each entry's CRC and listed digest. Entries are
          * ranges of [envelope].
          */
-        fun readBytecode(envelope: ByteArray, fingerprint: String, seq: Long): PatchArchive =
-            vouched(stored(envelope, PatchEnvelope.HEADER), fingerprint, seq, "bytecode", MODULE)
+        fun readBytecode(envelope: ByteArray, fingerprint: String, seq: Long, abi: String? = null): PatchArchive =
+            vouched(stored(envelope, PatchEnvelope.HEADER), fingerprint, seq, "bytecode", MODULE, abi)
 
         fun rows(array: JSONArray) = (0 until array.length()).map { array.getJSONObject(it) }
 
         /** The manifest of [files] lists exactly them, each with its length and digest. */
-        private fun vouched(files: Map<String, Entry>, fingerprint: String, seq: Long, kind: String, code: String): PatchArchive {
+        private fun vouched(files: Map<String, Entry>, fingerprint: String, seq: Long,
+            kind: String, code: String, abi: String?): PatchArchive {
             val manifest = files["patch_manifest.json"]?.bytes() ?: throw IllegalArgumentException("Archive manifest")
             val m = JSONObject(manifest.toString(Charsets.UTF_8))
             require(m.optInt("format_version") == FORMAT && m.optLong("patch_seq") == seq &&
-                m.optString("fingerprint") == fingerprint) { "Manifest identity" }
+                m.optString("fingerprint") == fingerprint &&
+                (abi == null || m.optJSONObject("scope")?.optString("abi") == abi)) { "Manifest identity" }
             val listed = mutableSetOf("patch_manifest.json")
             fun check(row: JSONObject, prefix: String) {
                 val path = row.getString("path")

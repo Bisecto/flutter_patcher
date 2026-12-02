@@ -257,7 +257,8 @@ internal class PatchHost internal constructor(
         }
         progress("finalizing", bytes.size.toLong(), bytes.size.toLong())
         check(store.root.isDirectory || store.root.mkdirs()) { "Cannot create ${store.root.name}" }
-        format.install(store.root, meta, bytes, seq)
+        format.install(store.root, meta, bytes, seq, host.runtimeAbi
+            ?: return ApplyResult.failure(ApplyErrorCode.INVALID_ARGS, "Unsupported Android ABI"))
         store.save(meta)
         return ApplyResult.SUCCESS
     }
