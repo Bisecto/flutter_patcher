@@ -49,12 +49,11 @@ bool verificationPassed(dynamic verify, {String platform = 'android'}) =>
     verify['snapshot'] == 'passed' &&
     verify['device'] != 'pending';
 
-/// Rows this host downloads and checks: everything except gen_snapshots
-/// built for other hosts.
+/// Rows this host downloads and checks: host tools for this computer only.
 Iterable<Map> hostFiles(Map<String, dynamic> manifest, HostIdentity host) =>
     (manifest['files'] as List).cast<Map>().where(
       (row) =>
-          row['role'] != 'gen_snapshot' ||
+          !['gen_snapshot', 'target_gen_snapshot'].contains(row['role']) ||
           '${row['host_os']}-${row['host_arch']}' == host.key,
     );
 
@@ -274,6 +273,7 @@ void checkManifest(Map<String, dynamic> value, String kind, SdkIdentity sdk) {
   final seen = <String>{};
   final engineAbis = <String>{};
   final snapshotHosts = <String>[];
+  final targetSnapshots = <String>{};
   Map? mine;
   for (final file in files as List) {
     valid(file is Map, 'Invalid file entry.');
@@ -307,6 +307,30 @@ void checkManifest(Map<String, dynamic> value, String kind, SdkIdentity sdk) {
         );
       }
       if (rowHost.key == sdk.host.key) mine = row;
+    } else if (kind == 'engine' && row['role'] == 'target_gen_snapshot') {
+      valid(schema == 3, 'Target gen_snapshot requires schema 3.');
+      final os = row['host_os'], arch = row['host_arch'], abi = row['target_abi'];
+      valid(
+        os is String &&
+            arch is String &&
+            abi is String &&
+            ['arm64-v8a', 'armeabi-v7a'].contains(abi) &&
+            HostIdentity.implemented.contains('$os-$arch') &&
+            targetSnapshots.add('$abi-$os-$arch'),
+        'Invalid or duplicate target gen_snapshot host/ABI.',
+      );
+      final rowHost = HostIdentity(os as String, arch as String);
+      valid(
+        row['name'] == rowHost.targetGenSnapshotArtifact(abi as String),
+        'Unexpected target gen_snapshot filename.',
+      );
+      valid(
+        row['built_at'] is String &&
+            DateTime.tryParse(row['built_at'] as String) != null &&
+            hash(row['builder_repo_commit'], hex40) &&
+            verificationShape(row['verify']),
+        'Invalid target gen_snapshot record.',
+      );
     } else if (kind == 'engine' && row['role'] == 'engine') {
       final abi = row['abi'];
       valid(
@@ -372,6 +396,10 @@ void checkManifest(Map<String, dynamic> value, String kind, SdkIdentity sdk) {
                     : {'arm64-v8a'},
               ).isEmpty &&
           engineAbis.length == (schema == 3 ? 2 : 1) &&
+          (schema != 3 ||
+              ['arm64-v8a', 'armeabi-v7a'].every(
+                (abi) => targetSnapshots.contains('$abi-${sdk.host.key}'),
+              )) &&
           snapshotHosts.isNotEmpty,
       missing,
       'Missing required artifact roles.',
@@ -430,7 +458,7 @@ Future<void> validateFiles(
         'ARTIFACT_INVALID',
         'Not a kernel dill.',
       );
-    } else if (row['role'] == 'gen_snapshot') {
+    } else if (['gen_snapshot', 'target_gen_snapshot'].contains(row['role'])) {
       require(
         host.isNativeExecutable(bytes),
         'ARTIFACT_INVALID',

@@ -56,6 +56,10 @@ class HostIdentity {
   /// Engine release asset carrying this host's patched gen_snapshot.
   String get genSnapshotArtifact => exe('gen_snapshot-$assetHost');
 
+  /// Engine release asset for the AOT compiler for [abi] running on this host.
+  String targetGenSnapshotArtifact(String abi) =>
+      exe('gen_snapshot-$abi-$assetHost');
+
   /// SDK-relative path of a host toolchain file such as
   /// `frontend_server_aot.dart.snapshot` or `font-subset`.
   String toolchain(String name) =>
