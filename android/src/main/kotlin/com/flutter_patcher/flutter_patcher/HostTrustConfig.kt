@@ -14,7 +14,8 @@ import org.json.JSONObject
  * it trusts, if any ([fptcKey] null: patch files are not signed).
  */
 internal class HostTrustConfig internal constructor(val scope: Map<String, String>,
-    val fptcKey: ByteArray?, val url: String? = null) {
+    val fptcKey: ByteArray?, val url: String? = null,
+    val supportedAbis: Set<String> = setOf(scope.getValue("abi"))) {
     val strategy: String get() = scope.getValue("strategy")
     val fingerprint: String get() = scope.getValue("fingerprint")
 
@@ -31,14 +32,14 @@ internal class HostTrustConfig internal constructor(val scope: Map<String, Strin
 
         fun load(context: Context): HostTrustConfig? = ZipFile(context.applicationInfo.sourceDir).use { apk ->
             val entry = apk.getEntry(ASSET) ?: return@use null
-            // Keep compatibility with API 24+; Flutter artifacts currently target arm64 only.
+            // Keep compatibility with API 24+; supported ABIs come from the signed host asset.
             check(Build.VERSION.SDK_INT >= 24) { "Patchable host requires Android API 24+" }
             require(entry.size in 1..24000) { "Host policy size" }
             val host = parse(CandidateStore.readBounded(apk.getInputStream(entry), 24000, "Host policy")
                 .toString(Charsets.UTF_8))
             require(host.scope["application_id"] == context.packageName &&
                 host.scope["version_code"] == PatcherConfig.currentVersionCode(context).toString() &&
-                host.runtimeAbi == host.scope["abi"]) { "Host policy target" }
+                host.runtimeAbi != null && host.runtimeAbi in host.supportedAbis) { "Host policy target" }
             host
         }
 
@@ -62,7 +63,21 @@ internal class HostTrustConfig internal constructor(val scope: Map<String, Strin
             require(matches("channel", "[A-Za-z0-9_]{1,64}") && matches("flavor", "[A-Za-z0-9_]{1,64}")) { "Channel/flavor" }
             require(matches("version_code", "[1-9][0-9]{0,9}") &&
                 scope.getValue("version_code").toLong() <= 2100000000) { "Version code" }
-            require(scope["abi"] == "arm64-v8a" && scope["strategy"] in setOf("bytecode", "so")) { "ABI/strategy" }
+            require(scope["abi"] in setOf("android", "arm64-v8a", "armeabi-v7a") &&
+                scope["strategy"] in setOf("bytecode", "so")) { "ABI/strategy" }
+            val supportedAbis = if (wrapper.has("supported_abis")) {
+                val values = wrapper.getJSONArray("supported_abis")
+                require(values.length() in 1..2) { "Supported ABIs" }
+                (0 until values.length()).map { values.getString(it) }.toSet().also {
+                    require(it.size == values.length() && it.all { abi -> abi in setOf("arm64-v8a", "armeabi-v7a") }) {
+                        "Supported ABIs"
+                    }
+                }
+            } else {
+                setOf(scope.getValue("abi")).filter { it != "android" }.toSet()
+            }
+            require(supportedAbis.isNotEmpty() &&
+                (scope["abi"] == "android" || scope["abi"] in supportedAbis)) { "Supported ABIs" }
             val key = policy.getValue("fptc_key").takeIf { it != "-" }?.let {
                 require(Regex("[A-Za-z0-9+/]{43}=").matches(it)) { "Host key encoding" }
                 decodeCanonicalKey(it).also { bytes ->
@@ -72,7 +87,7 @@ internal class HostTrustConfig internal constructor(val scope: Map<String, Strin
             // Where `build` was told devices download patches; outside the policy and its hash.
             val url = if (wrapper.has("url")) wrapper.getString("url") else null
             require(url == null || url.startsWith("https://") || url.startsWith("http://")) { "Host URL" }
-            return HostTrustConfig(scope, key, url)
+            return HostTrustConfig(scope, key, url, supportedAbis)
         }
 
         private fun canonical(fields: Map<String, String>) = fields.toSortedMap().entries
