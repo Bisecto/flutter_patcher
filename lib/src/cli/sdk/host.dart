@@ -69,6 +69,16 @@ class HostIdentity {
   String get genSnapshotInstall =>
       'bin/cache/artifacts/engine/android-arm64-release/$toolchainDir/${exe('gen_snapshot')}';
 
+  /// SDK-relative AOT compiler path Flutter selects for an Android ABI.
+  String genSnapshotInstallFor(String abi) {
+    final directory = switch (abi) {
+      'armeabi-v7a' => 'android-arm-release',
+      'arm64-v8a' => 'android-arm64-release',
+      _ => throw ArgumentError.value(abi, 'abi'),
+    };
+    return 'bin/cache/artifacts/engine/$directory/$toolchainDir/${exe('gen_snapshot')}';
+  }
+
   String flutterLauncher(String sdkRoot) =>
       p.join(sdkRoot, 'bin', script('flutter'));
   String dartBinary(String sdkRoot) =>

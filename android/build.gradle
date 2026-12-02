@@ -73,9 +73,8 @@ android {
         minSdk = 24
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
-        // These ABIs let the plugin's native helper compile for common hosts.
-        // flutter_patcher's current engine, policy and patch pipeline still
-        // support Android app hosts only on arm64-v8a.
+        // Compile the plugin's native helper for common hosts. The Patcher
+        // AAB policy currently advertises only the ARM ABIs it packages.
         ndk {
             abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86_64'
         }

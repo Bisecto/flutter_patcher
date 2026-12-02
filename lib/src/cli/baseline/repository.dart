@@ -98,7 +98,7 @@ class BaselineRepository {
       serialized(p.join(cache, key.toLowerCase()), () async {
         valid(
           RegExp(
-            r'^((compile-)?[0-9a-f]{64}|release-[A-Za-z0-9_-]+-[0-9]+-(arm64-v8a|ios-arm64))$',
+            r'^((compile-)?[0-9a-f]{64}|release-[A-Za-z0-9_-]+-[0-9]+-(armeabi-v7a|arm64-v8a|ios-arm64))$',
           ).hasMatch(key),
           'Invalid requested fingerprint.',
         );
@@ -287,7 +287,7 @@ class BaselineRepository {
         policy['application_id'] == receipt['application_id'] &&
             policy['version_code'] == versionCode &&
             policy['flavor'] == flavor &&
-            policy['abi'] == abi &&
+            (policy['abi'] == abi || policy['abi'] == 'android') &&
             policy['fptc_key'] == receipt['public_key'],
         'Host policy differs from the archived release.',
       );
@@ -387,6 +387,7 @@ class BaselineRepository {
     required String flutterVersion,
     required String engineCommit,
     required String buildId,
+    String? abi,
   }) => scratch(
     (staging) => _saveSo(
       staging,
@@ -396,6 +397,7 @@ class BaselineRepository {
       flutterVersion: flutterVersion,
       engineCommit: engineCommit,
       buildId: buildId,
+      abi: abi,
     ),
   );
 
@@ -407,10 +409,12 @@ class BaselineRepository {
     required String flutterVersion,
     required String engineCommit,
     required String buildId,
+    String? abi,
   }) async {
     final fields = policy.fields;
     final flavor = fields['flavor']!, versionCode = fields['version_code']!;
-    final slot = releaseSlot(flavor, versionCode, fields['abi']!);
+    final targetAbi = abi ?? fields['abi']!;
+    final slot = releaseSlot(flavor, versionCode, targetAbi);
     require(
       fields['strategy'] == 'so',
       'BUILD_CONFIG_INVALID',
@@ -426,7 +430,7 @@ class BaselineRepository {
       'schema': 1,
       'flavor': flavor,
       'version_code': versionCode,
-      'abi': fields['abi'],
+      'abi': targetAbi,
       for (final k in [
         'application_id',
         'public_key',
@@ -449,7 +453,7 @@ class BaselineRepository {
       'strategy': 'so',
       'flavor': flavor,
       'version_code': versionCode,
-      'abi': fields['abi'],
+      'abi': targetAbi,
       'application_id': fields['application_id'],
       'build_id': buildId,
       'identity': {
@@ -493,7 +497,7 @@ class BaselineRepository {
       'libapp_sha256': releaseReceipt['libapp_sha256'],
       'flavor': flavor,
       'version_code': versionCode,
-      'abi': fields['abi'],
+      'abi': targetAbi,
       'release_status': stored['status'],
       'release': stored,
       'attestation': await _attest(

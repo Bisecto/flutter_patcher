@@ -304,6 +304,13 @@ class EnvironmentBuilder {
         p.join(target, sdk.host.genSnapshotInstall),
         sdk.host,
       );
+      for (final abi in ['armeabi-v7a', 'arm64-v8a']) {
+        await _installExecutable(
+          store.file(sdk, 'engine', sdk.host.targetGenSnapshotArtifact(abi)),
+          p.join(target, sdk.host.genSnapshotInstallFor(abi)),
+          sdk.host,
+        );
+      }
       await mirror(sdk, store, android);
     }
     if (ios != null) {
@@ -446,7 +453,7 @@ class EnvironmentBuilder {
     );
     await rejectLinks(root);
     for (final row in (engine['files'] as List).where(
-      (row) => row['role'] != 'gen_snapshot',
+      (row) => const ['engine', 'embedding'].contains(row['role']),
     )) {
       final coordinate = (row['maven'] as String).split(':');
       final name = coordinate[1], version = coordinate[2];
@@ -678,22 +685,28 @@ class EnvironmentBuilder {
       p.join(work, 'main.dill'),
       p.join(work, 'main.dart'),
     ], code: 'ENGINE_ARTIFACT_MISMATCH');
-    final snapshot = p.join(managed, sdk.host.genSnapshotInstall);
-    final elf = p.join(work, 'libapp.so');
-    await commands.run(snapshot, [
-      '--snapshot_kind=app-aot-elf',
-      '--elf=$elf',
-      p.join(work, 'main.dill'),
-    ], code: 'ENGINE_ARTIFACT_MISMATCH');
-    final bytes = await File(elf).readAsBytes();
-    require(
-      bytes.length > 20 &&
-          bytes.take(4).join(',') == '127,69,76,70' &&
-          bytes[18] == 183 &&
-          bytes[19] == 0,
-      'ENGINE_ARTIFACT_MISMATCH',
-      'gen_snapshot did not produce arm64 AOT ELF.',
-    );
+    for (final (abi, machine, elfClass) in [
+      ('armeabi-v7a', 40, 1),
+      ('arm64-v8a', 183, 2),
+    ]) {
+      final snapshot = p.join(managed, sdk.host.genSnapshotInstallFor(abi));
+      final elf = p.join(work, 'libapp-$abi.so');
+      await commands.run(snapshot, [
+        '--snapshot_kind=app-aot-elf',
+        '--elf=$elf',
+        p.join(work, 'main.dill'),
+      ], code: 'ENGINE_ARTIFACT_MISMATCH');
+      final bytes = await File(elf).readAsBytes();
+      require(
+        bytes.length > 20 &&
+            bytes.take(4).join(',') == '127,69,76,70' &&
+            bytes[4] == elfClass &&
+            bytes[18] == machine &&
+            bytes[19] == 0,
+        'ENGINE_ARTIFACT_MISMATCH',
+        '$abi gen_snapshot did not produce the matching AOT ELF.',
+      );
+    }
   }
 }
 
@@ -745,31 +758,29 @@ Future<void> embeddingPom(
 /// names; returns its files by their APK paths ([readAndroidPackage]).
 Future<Archive> verifyAndroidEngine(
   String path,
-  Map<String, dynamic> engine,
-) async {
+  Map<String, dynamic> engine, {
+  Set<String> requiredAbis = const {'arm64-v8a'},
+}) async {
   final package = AndroidPackage.of(path);
   require(
     await File(path).exists(),
     'ENGINE_INJECTION_FAILED',
     '${package.noun} does not exist: $path',
   );
-  final expected =
-      ((engine['files'] as List).singleWhere(
-                (row) => row['role'] == 'engine',
-              )['contents']
-              as List)
-          .single;
   final archive = await readAndroidPackage(path);
-  final entries = archive.files
-      .where((entry) => entry.name == 'lib/arm64-v8a/libflutter.so')
-      .toList();
-  require(
-    entries.length == 1 &&
-        entries.single.content.length == expected['size'] &&
-        sha256.convert(entries.single.content).toString() == expected['sha256'],
-    'ENGINE_INJECTION_FAILED',
-    'The ${package.noun}\'s arm64 libflutter.so differs from the engine '
-        'manifest.',
-  );
+  for (final abi in requiredAbis) {
+    final rows = (engine['files'] as List)
+        .where((row) => row['role'] == 'engine' && row['abi'] == abi)
+        .toList();
+    require(rows.length == 1, 'ENGINE_INJECTION_FAILED', 'Engine manifest has no unique $abi engine.');
+    final expected = ((rows.single['contents'] as List).single as Map);
+    final entries = archive.files.where((entry) => entry.name == 'lib/$abi/libflutter.so').toList();
+    require(
+      entries.length == 1 && entries.single.content.length == expected['size'] &&
+          sha256.convert(entries.single.content).toString() == expected['sha256'],
+      'ENGINE_INJECTION_FAILED',
+      'The ${package.noun}\'s $abi libflutter.so differs from the engine manifest.',
+    );
+  }
   return archive;
 }

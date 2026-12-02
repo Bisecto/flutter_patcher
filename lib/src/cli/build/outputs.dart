@@ -10,8 +10,8 @@ import '../sdk/android_manifest.dart';
 import '../sdk/environment.dart';
 
 /// Checks the Android package at [path] (an APK or an app bundle) that a
-/// build or an SO patch made: the engine, the packaged host trust, arm64-v8a
-/// native code only, and the app identity. Extracts its libapp.so into
+/// build or an SO patch made: the engine, packaged host trust, supported ARM
+/// native code and app identity. Extracts each ABI's libapp.so into
 /// [baseline] and returns the receipt both forms share.
 Future<Map<String, dynamic>> verifyBuildPackage(
   String path,
@@ -20,11 +20,20 @@ Future<Map<String, dynamic>> verifyBuildPackage(
   Commands commands,
   Map<String, dynamic> engine, {
   String? expectedHostTrust,
+  Set<String>? expectedAbis,
 }) async {
   const code = 'BUILD_APK_INVALID';
   final package = AndroidPackage.of(path);
+  final abis = expectedAbis ?? (package == AndroidPackage.appbundle &&
+          expectedHostTrust != null
+      ? const {'armeabi-v7a', 'arm64-v8a'}
+      : const {'arm64-v8a'});
   // Reuse the verified archive for libapp and resources instead of decoding three times.
-  final archive = await verifyAndroidEngine(path, engine);
+  final archive = await verifyAndroidEngine(
+    path,
+    engine,
+    requiredAbis: abis,
+  );
   final trustAssets = archive
       .where((file) => file.name == 'assets/flutter_patcher/host-trust.json')
       .toList();
@@ -36,38 +45,54 @@ Future<Map<String, dynamic>> verifyBuildPackage(
     code,
     'Packaged host trust differs from explicit build policy.',
   );
-  // A device installs native code for its ABI only when the package has
-  // the engine for that ABI too; a host has it for arm64-v8a only.
   final foreign = [
     for (final file in archive)
       if (file.isFile &&
           file.name.startsWith('lib/') &&
-          !file.name.startsWith('lib/arm64-v8a/'))
+          !abis.any((abi) => file.name.startsWith('lib/$abi/')))
         file.name,
   ]..sort();
   require(
     foreign.isEmpty,
     code,
-    'The ${package.noun} has native code for other ABIs than arm64-v8a, '
-    'the only one a host runs on: ${foreign.take(5).join(', ')}'
+    'The ${package.noun} has native code outside its supported ABIs: '
+    '${foreign.take(5).join(', ')}'
     '${foreign.length > 5 ? ' and ${foreign.length - 5} more' : ''}.',
   );
   final (id, versionCode) = await _identity(path, archive, aapt, commands);
   final libraries = archive
       .where((f) => f.name.startsWith('lib/') && f.name.endsWith('/libapp.so'))
       .toList();
+  final byAbi = {
+    for (final file in libraries)
+      if (RegExp(r'^lib/(armeabi-v7a|arm64-v8a)/libapp\.so$')
+          .hasMatch(file.name))
+        file.name.split('/')[1]: file,
+  };
   require(
-    libraries.length == 1 && libraries.single.name == 'lib/arm64-v8a/libapp.so',
+    byAbi.keys.toSet().length == libraries.length &&
+        byAbi.keys.toSet().containsAll(abis) &&
+        libraries.length == abis.length,
     code,
-    'Expected exactly one Android arm64 libapp.so.',
+    'Expected one libapp.so for each supported Android ABI.',
   );
-  await File(p.join(baseline, 'libapp.so'))
-      .writeAsBytes(libraries.single.content);
+  final hashes = <String, String>{};
+  for (final abi in abis) {
+    final bytes = byAbi[abi]!.content as List<int>;
+    final output = p.join(baseline, 'abi', abi, 'libapp.so');
+    await Directory(p.dirname(output)).create(recursive: true);
+    await File(output).writeAsBytes(bytes);
+    if (abi == 'arm64-v8a' || abis.length == 1) {
+      await File(output).copy(p.join(baseline, 'libapp.so'));
+    }
+    hashes[abi] = sha256.convert(bytes).toString();
+  }
   return {
     'application_id': id,
     'version_code': versionCode,
     'apk_sha256': await hashFile(path),
-    'libapp_sha256': await hashFile(p.join(baseline, 'libapp.so')),
+    'libapp_sha256': hashes['arm64-v8a'] ?? hashes.values.first,
+    'libapp_sha256_by_abi': hashes,
     'resources': resourceReceipt(archive),
   };
 }

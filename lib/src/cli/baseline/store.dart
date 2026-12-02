@@ -41,7 +41,7 @@ abstract class BaselineStore {
 /// `release-….tar.gz` and the APK attestation `apk-<sha256>.json`.
 void objectName(String name) => require(
   RegExp(
-    r'^((baseline|compile)-[0-9a-f]{64}\.tar\.gz|release-[A-Za-z0-9_-]+-[0-9]+-(arm64-v8a|ios-arm64)\.(json|tar\.gz)|apk-[0-9a-f]{64}\.json)$',
+    r'^((baseline|compile)-[0-9a-f]{64}\.tar\.gz|release-[A-Za-z0-9_-]+-[0-9]+-(armeabi-v7a|arm64-v8a|ios-arm64)\.(json|tar\.gz)|apk-[0-9a-f]{64}\.json)$',
   ).hasMatch(name),
   'CONFIG_INVALID',
   'Invalid baseline object name.',

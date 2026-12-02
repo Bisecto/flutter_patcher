@@ -58,7 +58,7 @@ Future<int> buildCommand(ArgResults args) async {
       args['project'] as String? ?? Directory.current.path,
     );
     final config = await ProjectConfig.load(project);
-    final policy = args['host-policy'] == null
+    var policy = args['host-policy'] == null
         ? await HostPolicy.of(
             project,
             config,
@@ -72,6 +72,9 @@ Future<int> buildCommand(ArgResults args) async {
         : HostPolicy.read(
             await File(args['host-policy'] as String).readAsString(),
           );
+    if (package == AndroidPackage.appbundle) {
+      policy = policy.forMultiAbiAndroid();
+    }
     // The patch public key: what the host verifies envelopes with.
     final key = args['public-key'] == null
         ? policy.fields['fptc_key']!
@@ -178,8 +181,19 @@ Future<int> buildCommand(ArgResults args) async {
       sdk,
     );
     await artifacts.obtain('tools', sdk);
-    final engineJar = package == AndroidPackage.appbundle
-        ? artifacts.file(sdk, 'engine', 'libflutter-arm64_v8a-release.jar')
+    final engineJars = package == AndroidPackage.appbundle
+        ? {
+            'armeabi-v7a': artifacts.file(
+              sdk,
+              'engine',
+              'libflutter-armeabi_v7a-release.jar',
+            ),
+            'arm64-v8a': artifacts.file(
+              sdk,
+              'engine',
+              'libflutter-arm64_v8a-release.jar',
+            ),
+          }
         : null;
     final environment = EnvironmentBuilder(cache, commands, offline: offline);
     final managed = await (platform == 'ios'
@@ -195,7 +209,7 @@ Future<int> buildCommand(ArgResults args) async {
       engine,
       BaselineRepository(p.join(cache, 'baselines'), baselineStore),
       artifacts.selected,
-      engineJar: engineJar,
+      engineJars: engineJars,
     );
     final result = request.hostPolicy.fields['strategy'] == 'so'
         ? await pipeline.buildSo(request)
@@ -252,6 +266,8 @@ Future<Map<String, Object?>> buildSummary(
     'application_id': policy.fields['application_id'],
     'version_code': policy.fields['version_code'],
     'strategy': policy.fields['strategy'],
+    if (policy.fields['abi'] == 'android')
+      'supported_abis': ['armeabi-v7a', 'arm64-v8a'],
     'signed': policy.signed,
     'fingerprint': result['fingerprint'],
     'report': p.join(output, 'build.json'),

@@ -66,6 +66,7 @@ Failure? dynamicIconFailure(
 class BuildRequest {
   final String project, output, publicKey;
   final String target;
+  final String? androidAbi;
   final String? flavor, versionCode, exportMethod;
   final HostPolicy hostPolicy;
 
@@ -81,6 +82,8 @@ class BuildRequest {
 
   /// What an Android host is packaged as; the host is the same either way.
   final AndroidPackage package;
+  String get androidTargetAbi => androidAbi ??
+      (hostPolicy.fields['abi'] == 'armeabi-v7a' ? 'armeabi-v7a' : 'arm64-v8a');
 
   /// `android` or `ios`, from the host policy's ABI.
   String get platform => platformOfAbi[hostPolicy.fields['abi']]!;
@@ -91,6 +94,7 @@ class BuildRequest {
     required this.publicKey,
     required this.hostPolicy,
     this.target = 'lib/main.dart',
+    this.androidAbi,
     this.flavor,
     this.versionCode,
     this.exportMethod,
@@ -101,6 +105,15 @@ class BuildRequest {
     this.package = AndroidPackage.apk,
   });
   Future<void> validate() async {
+    require(
+      platform != 'android' ||
+          (package == AndroidPackage.appbundle
+              ? hostPolicy.fields['abi'] == 'android'
+              : hostPolicy.fields['abi'] != 'android' ||
+                    androidAbi != null),
+      'BUILD_CONFIG_INVALID',
+      'Android app bundles use an android multi-ABI policy; APK hosts use one ABI.',
+    );
     require(
       target.startsWith('lib/') &&
           !target.split('/').contains('..') &&
@@ -155,9 +168,8 @@ class BuildPipeline {
   /// them, so every patch of it uses the same ones.
   final Map<String, ArtifactRelease> releases;
 
-  /// The engine release's jar, for the engine symbols an app bundle carries
-  /// ([writeEngineSymbols]).
-  final String? engineJar;
+  /// ABI-specific engine jars, for symbols carried by an app bundle.
+  final Map<String, String>? engineJars;
   BuildPipeline(
     this.commands,
     this.sdk,
@@ -168,7 +180,7 @@ class BuildPipeline {
     this.engine,
     this.baselines,
     this.releases, {
-    this.engineJar,
+    this.engineJars,
   }) : environment = EnvironmentBuilder(cache, commands);
 
   /// Release receipt fields naming what the host was built with.
@@ -448,6 +460,9 @@ class BuildPipeline {
         request.hostPolicy,
         identity,
         url: request.url,
+        supportedAbis: request.package == AndroidPackage.appbundle
+            ? const ['armeabi-v7a', 'arm64-v8a']
+            : null,
       );
       final target = await writeBootstrapEntry(
         workspace.resolution,
@@ -505,6 +520,10 @@ class BuildPipeline {
               request,
             )
           : await verifyPackage(apk, baseline, request, hostTrust);
+      final abiLibappValue = apkInfo.remove('libapp_sha256_by_abi');
+      final abiLibappHashes = abiLibappValue is Map
+          ? Map<String, String>.from(abiLibappValue)
+          : <String, String>{};
       await call([
         'inspect-build',
         if (virtual != null) ...virtual.compilerArgs,
@@ -559,12 +578,29 @@ class BuildPipeline {
         },
       };
       phase = 'archive';
-      final archived = await baselines.save(
-        baseline,
-        metadata,
-        flavor: request.flavor ?? 'default',
-        versionCode: apkInfo['version_code'] as String,
-        abi: request.hostPolicy.fields['abi']!,
+      final archiveAbis = request.package == AndroidPackage.appbundle
+          ? const ['armeabi-v7a', 'arm64-v8a']
+          : [request.hostPolicy.fields['abi']!];
+      final archivedByAbi = <Map<String, dynamic>>[];
+      for (final abi in archiveAbis) {
+        final variant = p.join(baseline, 'abi', abi, 'libapp.so');
+        if (await File(variant).exists()) {
+          await File(variant).copy(p.join(baseline, 'libapp.so'));
+        }
+        final hash = abiLibappHashes[abi];
+        if (hash != null) receipt['libapp_sha256'] = hash;
+        await writeObject(p.join(baseline, 'build_receipt.json'), receipt);
+        archivedByAbi.add(await baselines.save(
+          baseline,
+          metadata,
+          flavor: request.flavor ?? 'default',
+          versionCode: apkInfo['version_code'] as String,
+          abi: abi,
+        ));
+      }
+      final archived = archivedByAbi.firstWhere(
+        (row) => row['abi'] == 'arm64-v8a',
+        orElse: () => archivedByAbi.first,
       );
       require(
         archived['fingerprint'] == identity,
@@ -576,6 +612,7 @@ class BuildPipeline {
         'status': 'build_archived',
         ...receipt,
         'baseline': archived,
+        if (archivedByAbi.length > 1) 'baselines': archivedByAbi,
         'device_verified': false,
       };
       await _writeOutput(
@@ -659,6 +696,11 @@ class BuildPipeline {
         policy,
         identity,
         url: request.url,
+        supportedAbis: request.package == AndroidPackage.appbundle
+            ? const ['armeabi-v7a', 'arm64-v8a']
+            : (policy.fields['abi'] == 'android'
+                  ? [request.androidTargetAbi]
+                  : null),
       );
       final target = await writeBootstrapEntry(
         workspace.resolution,
@@ -681,6 +723,10 @@ class BuildPipeline {
       );
       phase = 'verify-${request.package.command}';
       final apkInfo = await verifyPackage(apk, release, request, hostTrust);
+      final abiLibappValue = apkInfo.remove('libapp_sha256_by_abi');
+      final abiLibappHashes = abiLibappValue is Map
+          ? Map<String, String>.from(abiLibappValue)
+          : <String, String>{};
       final virtual = await VirtualPackages.write(packages, [
         p.absolute(work),
         p.absolute(cache),
@@ -697,13 +743,31 @@ class BuildPipeline {
       };
       await workspace.verifyOriginals();
       phase = 'archive';
-      final archived = await baselines.saveSo(
-        release,
-        receipt,
-        policy,
-        flutterVersion: sdk.version,
-        engineCommit: sdk.engine,
-        buildId: engine['build_id'] as String,
+      final archiveAbis = request.package == AndroidPackage.appbundle
+          ? const ['armeabi-v7a', 'arm64-v8a']
+          : [request.androidTargetAbi];
+      final archivedByAbi = <Map<String, dynamic>>[];
+      for (final abi in archiveAbis) {
+        final variant = p.join(release, 'abi', abi, 'libapp.so');
+        if (await File(variant).exists()) {
+          await File(variant).copy(p.join(release, 'libapp.so'));
+        }
+        if (abiLibappHashes[abi] case final hash?) {
+          receipt['libapp_sha256'] = hash;
+        }
+        archivedByAbi.add(await baselines.saveSo(
+          release,
+          receipt,
+          policy,
+          flutterVersion: sdk.version,
+          engineCommit: sdk.engine,
+          buildId: engine['build_id'] as String,
+          abi: abi,
+        ));
+      }
+      final archived = archivedByAbi.firstWhere(
+        (row) => row['abi'] == 'arm64-v8a',
+        orElse: () => archivedByAbi.first,
       );
       require(
         archived['fingerprint'] == identity,
@@ -717,6 +781,7 @@ class BuildPipeline {
         ...receipt,
         'fingerprint': identity,
         'baseline': archived,
+        if (archivedByAbi.length > 1) 'baselines': archivedByAbi,
         'device_verified': false,
       };
       await _writeOutput(
@@ -776,6 +841,7 @@ class BuildPipeline {
     HostPolicy policy,
     String identity, {
     String? url,
+    List<String>? supportedAbis,
   }) async {
     await File(p.join(policyDir, 'host_policy.json'))
         .writeAsString(policy.canonical);
@@ -783,6 +849,8 @@ class BuildPipeline {
       'policy': policy.canonical,
       'fingerprint': identity,
       'policy_sha256': policy.digest,
+      if (platformOfAbi[policy.fields['abi']] == 'android')
+        'supported_abis': supportedAbis ?? [policy.fields['abi']],
       'url': ?url,
     });
     if (platformOfAbi[policy.fields['abi']] == 'ios') {
@@ -821,7 +889,7 @@ class BuildPipeline {
     await installInitScript(gradle);
     final symbols = request.package == AndroidPackage.appbundle
         ? await writeEngineSymbols(
-            engineJar!,
+            engineJars!,
             p.join(gradle, 'flutter_patcher'),
           )
         : null;
@@ -845,7 +913,11 @@ class BuildPipeline {
         // ran (and a bytecode host's addRuntimeDependency), so this check
         // resolves nothing.
         '--target-platform',
-        'android-arm64',
+        request.package == AndroidPackage.appbundle
+            ? 'android-arm,android-arm64'
+            : (request.androidTargetAbi == 'armeabi-v7a'
+                  ? 'android-arm'
+                  : 'android-arm64'),
         // Deferred components would split libapp.so; a host has one, as an
         // APK does.
         if (request.package == AndroidPackage.appbundle)
@@ -865,6 +937,9 @@ class BuildPipeline {
         ...inputs.flutterEnvironment,
         'FLUTTER_STORAGE_BASE_URL': Uri.directory(mirror).toString(),
         'GRADLE_USER_HOME': gradle,
+        'FLUTTER_PATCHER_ABIS': request.package == AndroidPackage.appbundle
+            ? 'armeabi-v7a,arm64-v8a'
+            : request.androidTargetAbi,
         'FLUTTER_PATCHER_ENGINE_SYMBOLS': ?symbols,
       },
     );
@@ -887,6 +962,9 @@ class BuildPipeline {
         commands,
         engine,
         expectedHostTrust: hostTrust,
+        expectedAbis: request.package == AndroidPackage.appbundle
+            ? const {'armeabi-v7a', 'arm64-v8a'}
+            : {request.androidTargetAbi},
       ),
       request,
     );

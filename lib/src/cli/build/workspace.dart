@@ -266,34 +266,36 @@ Future<void> retireFlutterGradleCache(String home) async {
 /// The Gradle init script of every build that uses [installInitScript]'s
 /// Gradle home.
 ///
-/// The Flutter Gradle plugin gives the app all of Flutter's ABIs whatever
-/// `--target-platform` says, so a plugin's native libraries (this one's
-/// included) would land beside an engine built for arm64-v8a only, and
-/// devices of the other ABIs would install the app and crash. `finalizeDsl`
-/// runs after the plugin and the app's own build file.
+/// Keep the app's native libraries aligned with the ABIs we package. The
+/// Flutter Gradle plugin and app build files can add broader ABI filters;
+/// `finalizeDsl` runs after both and applies the requested ABI set.
 ///
 /// An app bundle gets engine symbols (`FLUTTER_PATCHER_ENGINE_SYMBOLS`,
 /// [writeEngineSymbols]) where AGP puts the symbols it extracts: AGP cannot
 /// extract them from the engine release's stripped libflutter.so, and
 /// `flutter build appbundle` fails without them.
 const initScript = '''
-// Written by flutter_patcher: a host carries arm64-v8a native code only, and
-// an app bundle engine symbols.
+// Written by flutter_patcher: app bundles carry the supported ARM ABIs and
+// receive engine symbols for both Flutter engine libraries.
 gradle.beforeProject { project ->
     project.pluginManager.withPlugin('com.android.application') {
         def components = project.extensions.getByName('androidComponents')
         components.finalizeDsl { android ->
+            def patcherAbis = (System.getenv('FLUTTER_PATCHER_ABIS') ?: 'arm64-v8a').split(',')
             android.defaultConfig.ndk.abiFilters.clear()
-            android.defaultConfig.ndk.abiFilters.add('arm64-v8a')
+            patcherAbis.each { abi -> android.defaultConfig.ndk.abiFilters.add(abi) }
             android.productFlavors.each { it.ndk.abiFilters.clear() }
             android.buildTypes.each { it.ndk.abiFilters.clear() }
         }
-        def symbols = System.getenv('FLUTTER_PATCHER_ENGINE_SYMBOLS')
-        if (symbols != null) {
+        def symbolDir = System.getenv('FLUTTER_PATCHER_ENGINE_SYMBOLS')
+        if (symbolDir != null) {
+            def patcherAbis = (System.getenv('FLUTTER_PATCHER_ABIS') ?: 'arm64-v8a').split(',')
             components.onVariants(components.selector().all()) { variant ->
-                variant.bundleConfig.addMetadataFile(
-                    'com.android.tools.build.debugsymbols/arm64-v8a',
-                    project.layout.file(project.provider { new File(symbols) }))
+                patcherAbis.each { abi ->
+                    variant.bundleConfig.addMetadataFile(
+                        'com.android.tools.build.debugsymbols/' + abi,
+                        project.layout.file(project.provider { new File(symbolDir, 'libflutter-' + abi + '.so.sym') }))
+                }
             }
         }
     }
@@ -305,20 +307,21 @@ gradle.beforeProject { project ->
 /// name; the engine release ships no symbol table, so the stripped
 /// libflutter.so of the engine [jar] stands in: it is the bundle's own
 /// library, with the same build ID, and only its exported symbols.
-Future<String> writeEngineSymbols(String jar, String directory) async {
-  final path = p.join(directory, 'libflutter.so.sym');
-  await rejectLinks(path);
-  final library = ZipDecoder()
-      .decodeBytes(await File(jar).readAsBytes())
-      .findFile('lib/arm64-v8a/libflutter.so');
-  require(
-    library != null,
-    'ENGINE_INJECTION_FAILED',
-    'The engine jar has no arm64 libflutter.so: $jar',
-  );
+Future<String> writeEngineSymbols(Map<String, String> jars, String directory) async {
+  await rejectLinks(directory);
   await Directory(directory).create(recursive: true);
-  await File(path).writeAsBytes(library!.content);
-  return path;
+  for (final abi in ['armeabi-v7a', 'arm64-v8a']) {
+    final path = p.join(directory, 'libflutter-$abi.so.sym');
+    await rejectLinks(path);
+    final jar = jars[abi];
+    require(jar != null, 'ENGINE_INJECTION_FAILED', 'The engine jar for $abi is missing.');
+    final library = ZipDecoder()
+        .decodeBytes(await File(jar).readAsBytes())
+        .findFile('lib/$abi/libflutter.so');
+    require(library != null, 'ENGINE_INJECTION_FAILED', 'The engine jar has no $abi libflutter.so: $jar');
+    await File(path).writeAsBytes(library!.content);
+  }
+  return directory;
 }
 
 /// Puts [initScript] into the Gradle home [home].
