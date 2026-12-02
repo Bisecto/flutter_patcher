@@ -302,7 +302,7 @@ gradle.beforeProject { project ->
 }
 ''';
 
-/// Writes `libflutter.so.sym` into [directory] and returns its path.
+/// Writes one engine symbol file per ARM ABI into [directory] and returns it.
 /// `flutter build appbundle` only checks that an app bundle has a file of that
 /// name; the engine release ships no symbol table, so the stripped
 /// libflutter.so of the engine [jar] stands in: it is the bundle's own
