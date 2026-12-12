@@ -289,7 +289,7 @@ The host's build number: Android versionCode, iOS CFBundleVersion.
 static Future<String> get deviceAbi
 ```
 
-The device's primary ABI: on Android the first of `Build.SUPPORTED_ABIS`, such as `arm64-v8a`; on iOS `ios-arm64`.
+The ABI of the running app process: `arm64-v8a` or `armeabi-v7a` on supported Android hosts; `ios-arm64` on iOS. On Android this may differ from the device's first advertised ABI when a 32-bit app runs on a 64-bit device.
 
 **Throws**: nothing; `''` when unreadable.
 

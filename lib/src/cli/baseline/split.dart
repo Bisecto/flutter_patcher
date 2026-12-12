@@ -436,7 +436,7 @@ Future<Map<String, dynamic>> verifyReleaseObject(
       fields['application_id'] == m['application_id'] &&
           fields['version_code'] == m['version_code'] &&
           fields['flavor'] == m['flavor'] &&
-          fields['abi'] == m['abi'] &&
+          (fields['abi'] == m['abi'] || fields['abi'] == 'android') &&
           fields['fptc_key'] == receipt['public_key'] &&
           (!so ||
               (fields['strategy'] == 'so' &&

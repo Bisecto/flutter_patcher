@@ -26,9 +26,9 @@ import 'serve/command.dart';
 import 'version.dart';
 
 const releaseBase =
-    'https://github.com/xuelinger2333/flutter_patcher_artifacts/releases/download';
+    'https://github.com/Bisecto/flutter_patcher_artifacts/releases/download';
 const releaseIndex =
-    'https://raw.githubusercontent.com/xuelinger2333/flutter_patcher_artifacts/main/index.json';
+    'https://raw.githubusercontent.com/Bisecto/flutter_patcher_artifacts/main/index.json';
 
 ArgParser environmentOptions() => ArgParser()
   ..addFlag('help', abbr: 'h', negatable: false)
@@ -108,6 +108,11 @@ ArgParser parser() {
           'apply it drop their patch and run the installed version.',
     )
     ..addOption('project')
+    ..addOption(
+      'abi',
+      allowed: ['arm64-v8a', 'armeabi-v7a', 'ios-arm64'],
+      help: 'Android target ABI for this patch; publish one patch per ABI.',
+    )
     ..addOption('target', defaultsTo: 'lib/main.dart')
     ..addOption('out')
     ..addOption(

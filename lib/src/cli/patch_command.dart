@@ -67,7 +67,13 @@ Future<int> patchCommand(ArgResults args) async {
     // The host this patch is for: by default the build this project builds.
     final versionCode =
         args['version-code'] as String? ?? await buildNumber(project);
-    final abi = platform == 'ios' ? 'ios-arm64' : 'arm64-v8a';
+    final abi = args['abi'] as String? ??
+        (platform == 'ios' ? 'ios-arm64' : 'arm64-v8a');
+    require(
+      platform == 'ios' ? abi == 'ios-arm64' : abi != 'ios-arm64',
+      'PATCH_CONFIG_INVALID',
+      '--abi must match the selected patch platform.',
+    );
     await rejectLinks(p.join(cache, 'doctor.lock'));
     lock = await File(p.join(cache, 'doctor.lock')).open(mode: FileMode.append);
     await lock.lock(FileLock.blockingExclusive);
@@ -111,7 +117,7 @@ Future<int> patchCommand(ArgResults args) async {
       final policy = await hostPolicyOf(resolved);
       final result = await writeWithdrawal(output, {
         'status': 'withdrawal_created',
-        'scope': hostScope(policy, resolved.fingerprint),
+        'scope': hostScope(policy, resolved.fingerprint, abi: abi),
         'patch_key': policy.patchKey,
         'platform': platform,
         'abi': abi,
@@ -136,6 +142,7 @@ Future<int> patchCommand(ArgResults args) async {
       defines: defines,
       assets: (args['assets'] as List).cast<String>(),
       platform: platform,
+      abi: abi,
       offline: offline,
     );
     await request.validate();

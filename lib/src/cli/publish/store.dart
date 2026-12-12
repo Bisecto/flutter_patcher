@@ -39,7 +39,7 @@ abstract class PublishStore {
 void publicationName(String name) => require(
   RegExp(
     '^[1-9][0-9]{0,9}(-$scopeNamePattern-$scopeNamePattern)?-'
-    r'(arm64-v8a|ios-arm64)\.fptc$',
+    r'(armeabi-v7a|arm64-v8a|ios-arm64)\.fptc$',
   ).hasMatch(name),
   'PUBLISH_STORE_INVALID',
   'Invalid patch file name',

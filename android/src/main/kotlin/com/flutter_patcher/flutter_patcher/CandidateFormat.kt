@@ -19,7 +19,7 @@ internal interface CandidateFormat {
     val loadsBeforeEngine: Boolean
 
     /** Persists the verified [envelope] of [meta] under [root]; may add fields to [meta]. */
-    fun install(root: File, meta: JSONObject, envelope: ByteArray, seq: Long)
+    fun install(root: File, meta: JSONObject, envelope: ByteArray, seq: Long, abi: String)
 
     /** Entries of [root] that belong to [meta]; [PatchHost] removes the rest. */
     fun owned(meta: JSONObject): Set<String>
@@ -65,7 +65,8 @@ internal object BytecodeFormat : CandidateFormat {
         if (it.isEmpty()) PatchEnvelope.digest(bytes) == meta.getString("sha256") else it == header(bytes)
     }
 
-    override fun install(root: File, meta: JSONObject, envelope: ByteArray, seq: Long) {
+    override fun install(root: File, meta: JSONObject, envelope: ByteArray, seq: Long, abi: String) {
+        PatchArchive.readBytecode(envelope, meta.getString("fingerprint"), seq, abi)
         CandidateFormat.writeSynced(File(root, name(meta)), envelope)
         meta.put("header_sha256", header(envelope))
     }
@@ -82,7 +83,8 @@ internal object BytecodeFormat : CandidateFormat {
         val verified = System.nanoTime()
         // The bootstrap reads the same ranges and skips only the CRCs and
         // digests checked here; see parseAuthenticatedPatchBytes.
-        val entries = PatchArchive.readBytecode(bytes, meta.getString("fingerprint"), seq).entries
+        val abi = requireNotNull(host.runtimeAbi) { "Unsupported Android ABI" }
+        val entries = PatchArchive.readBytecode(bytes, meta.getString("fingerprint"), seq, abi).entries
             .mapValues { (_, entry) -> listOf(entry.offset, entry.length) }
         // This exact local snapshot passed verification above. Never reopen
         // the path or mutate the array after handing it to the codec.
@@ -102,9 +104,9 @@ internal object LibappFormat : CandidateFormat {
     override val loadsBeforeEngine = true
     private fun dir(root: File, meta: JSONObject) = File(root, meta.getString("sha256"))
 
-    override fun install(root: File, meta: JSONObject, envelope: ByteArray, seq: Long) {
+    override fun install(root: File, meta: JSONObject, envelope: ByteArray, seq: Long, abi: String) {
         val archive = PatchArchive.readLibapp(envelope.copyOfRange(PatchEnvelope.HEADER, envelope.size),
-            meta.getString("fingerprint"), seq)
+            meta.getString("fingerprint"), seq, abi)
         val dir = dir(root, meta)
         // Same digest: the same verified content is already there.
         if (!dir.isDirectory) {

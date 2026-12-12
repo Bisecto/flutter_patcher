@@ -49,12 +49,11 @@ bool verificationPassed(dynamic verify, {String platform = 'android'}) =>
     verify['snapshot'] == 'passed' &&
     verify['device'] != 'pending';
 
-/// Rows this host downloads and checks: everything except gen_snapshots
-/// built for other hosts.
+/// Rows this host downloads and checks: host tools for this computer only.
 Iterable<Map> hostFiles(Map<String, dynamic> manifest, HostIdentity host) =>
     (manifest['files'] as List).cast<Map>().where(
       (row) =>
-          row['role'] != 'gen_snapshot' ||
+          !['gen_snapshot', 'target_gen_snapshot'].contains(row['role']) ||
           '${row['host_os']}-${row['host_arch']}' == host.key,
     );
 
@@ -245,18 +244,18 @@ void checkManifest(Map<String, dynamic> value, String kind, SdkIdentity sdk) {
   void valid(bool condition, String message) =>
       require(condition, 'ENGINE_MANIFEST_INVALID', message);
   const hash = _hash;
-  // Engine schema 2 lists one gen_snapshot per build host; schema 1
-  // releases carry only linux-x64. Tools manifests stay at schema 1.
+  // Engine schema 2 adds gen_snapshot per build host; schema 3 carries both
+  // Android engine ABIs. Tools manifests stay at schema 1.
   final schema = value['schema'];
   valid(
-    schema is int && (schema == 1 || (kind == 'engine' && schema == 2)),
+    schema is int &&
+        (schema == 1 || (kind == 'engine' && [2, 3].contains(schema))),
     'Unknown $kind manifest schema.',
   );
   _checkSource(value, kind, sdk, valid);
   final files = value['files'];
   final expected = kind == 'engine'
       ? {
-          'engine': 'libflutter-arm64_v8a-release.jar',
           'embedding': 'flutter_embedding_release.jar',
         }
       : {'tools': 'flutter_patcher_tools-${sdk.version}.dill'};
@@ -272,7 +271,9 @@ void checkManifest(Map<String, dynamic> value, String kind, SdkIdentity sdk) {
     );
   }
   final seen = <String>{};
+  final engineAbis = <String>{};
   final snapshotHosts = <String>[];
+  final targetSnapshots = <String>{};
   Map? mine;
   for (final file in files as List) {
     valid(file is Map, 'Invalid file entry.');
@@ -289,14 +290,14 @@ void checkManifest(Map<String, dynamic> value, String kind, SdkIdentity sdk) {
       final rowHost = HostIdentity(os as String, arch as String);
       snapshotHosts.add(rowHost.key);
       valid(
-        rowHost.key == 'linux-x64' || schema == 2,
+        rowHost.key == 'linux-x64' || [2, 3].contains(schema),
         'Unsupported gen_snapshot host.',
       );
       valid(
         row['name'] == rowHost.genSnapshotArtifact,
         'Unexpected artifact filename.',
       );
-      if (schema == 2) {
+      if ([2, 3].contains(schema)) {
         valid(
           row['built_at'] is String &&
               DateTime.tryParse(row['built_at'] as String) != null &&
@@ -306,6 +307,62 @@ void checkManifest(Map<String, dynamic> value, String kind, SdkIdentity sdk) {
         );
       }
       if (rowHost.key == sdk.host.key) mine = row;
+    } else if (kind == 'engine' && row['role'] == 'target_gen_snapshot') {
+      valid(schema == 3, 'Target gen_snapshot requires schema 3.');
+      final os = row['host_os'], arch = row['host_arch'], abi = row['target_abi'];
+      valid(
+        os is String &&
+            arch is String &&
+            abi is String &&
+            ['arm64-v8a', 'armeabi-v7a'].contains(abi) &&
+            HostIdentity.implemented.contains('$os-$arch') &&
+            targetSnapshots.add('$abi-$os-$arch'),
+        'Invalid or duplicate target gen_snapshot host/ABI.',
+      );
+      final rowHost = HostIdentity(os as String, arch as String);
+      valid(
+        row['name'] == rowHost.targetGenSnapshotArtifact(abi as String),
+        'Unexpected target gen_snapshot filename.',
+      );
+      valid(
+        row['built_at'] is String &&
+            DateTime.tryParse(row['built_at'] as String) != null &&
+            hash(row['builder_repo_commit'], hex40) &&
+            verificationShape(row['verify']),
+        'Invalid target gen_snapshot record.',
+      );
+    } else if (kind == 'engine' && row['role'] == 'engine') {
+      final abi = row['abi'];
+      valid(
+        ['arm64-v8a', 'armeabi-v7a'].contains(abi) &&
+            engineAbis.add(abi as String),
+        'Missing or duplicate Android engine ABI.',
+      );
+      final arm64 = abi == 'arm64-v8a';
+      final jar = arm64
+          ? 'libflutter-arm64_v8a-release.jar'
+          : 'libflutter-armeabi_v7a-release.jar';
+      final artifact = arm64 ? 'arm64_v8a_release' : 'armeabi_v7a_release';
+      valid(row['name'] == jar, 'Unexpected engine artifact filename.');
+      valid(
+        row['maven'] == 'io.flutter:$artifact:1.0.0-${value['engine_stamp']}',
+        'Wrong engine Maven coordinate.',
+      );
+      final member = 'lib/$abi/libflutter.so';
+      final contents = row['contents'];
+      valid(
+        contents is List && contents.length == 1,
+        'Wrong engine ABI contents.',
+      );
+      final so = (contents as List).single;
+      valid(
+        so is Map &&
+            so['name'] == member &&
+            so['size'] is int &&
+            so['size'] > 0 &&
+            _hash(so['sha256'], hex64),
+        'Invalid inner SO record.',
+      );
     } else {
       valid(
         row['role'] is String &&
@@ -322,35 +379,28 @@ void checkManifest(Map<String, dynamic> value, String kind, SdkIdentity sdk) {
       row['size'] is int && row['size'] > 0 && hash(row['sha256'], hex64),
       'Invalid file size/hash.',
     );
-    if (row['role'] == 'engine' || row['role'] == 'embedding') {
-      final name = row['role'] == 'engine'
-          ? 'arm64_v8a_release'
-          : 'flutter_embedding_release';
+    if (row['role'] == 'embedding') {
       valid(
-        row['maven'] == 'io.flutter:$name:1.0.0-${value['engine_stamp']}',
+        row['maven'] ==
+            'io.flutter:flutter_embedding_release:1.0.0-${value['engine_stamp']}',
         'Wrong Maven coordinate.',
-      );
-    }
-    if (row['role'] == 'engine') {
-      final contents = row['contents'];
-      valid(
-        row['abi'] == 'arm64-v8a' && contents is List && contents.length == 1,
-        'Wrong engine ABI/contents.',
-      );
-      final so = (contents as List).single;
-      valid(
-        so is Map &&
-            so['name'] == 'lib/arm64-v8a/libflutter.so' &&
-            so['size'] is int &&
-            so['size'] > 0 &&
-            hash(so['sha256'], hex64),
-        'Invalid inner SO record.',
       );
     }
   }
   if (kind == 'engine') {
     require(
-      seen.length == expected.length && snapshotHosts.isNotEmpty,
+      seen.length == expected.length &&
+          engineAbis.toSet().difference(
+                schema == 3
+                    ? {'arm64-v8a', 'armeabi-v7a'}
+                    : {'arm64-v8a'},
+              ).isEmpty &&
+          engineAbis.length == (schema == 3 ? 2 : 1) &&
+          (schema != 3 ||
+              ['arm64-v8a', 'armeabi-v7a'].every(
+                (abi) => targetSnapshots.contains('$abi-${sdk.host.key}'),
+              )) &&
+          snapshotHosts.isNotEmpty,
       missing,
       'Missing required artifact roles.',
     );
@@ -363,7 +413,7 @@ void checkManifest(Map<String, dynamic> value, String kind, SdkIdentity sdk) {
       'Engine release has no gen_snapshot for host ${sdk.host.key} '
       '(release provides ${snapshotHosts.join(', ')}).',
     );
-    if (schema == 2) {
+    if ([2, 3].contains(schema)) {
       valid(
         verificationPassed(mine!['verify']),
         'gen_snapshot verification for ${sdk.host.key} did not pass.',
@@ -408,7 +458,7 @@ Future<void> validateFiles(
         'ARTIFACT_INVALID',
         'Not a kernel dill.',
       );
-    } else if (row['role'] == 'gen_snapshot') {
+    } else if (['gen_snapshot', 'target_gen_snapshot'].contains(row['role'])) {
       require(
         host.isNativeExecutable(bytes),
         'ARTIFACT_INVALID',

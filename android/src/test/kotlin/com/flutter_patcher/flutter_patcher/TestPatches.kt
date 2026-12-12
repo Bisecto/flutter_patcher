@@ -35,6 +35,7 @@ internal object TestPatches {
         val font = byteArrayOf(5)
         val manifest = JSONObject()
             .put("format_version", PatchArchive.FORMAT).put("patch_seq", seq).put("fingerprint", fingerprint)
+            .put("scope", JSONObject().put("abi", "arm64-v8a"))
             .put("code", row(path, code).put("kind", kind))
             .put("assets", JSONArray().put(row("assets/a", asset).put("key", "a")))
             .put("fonts", JSONArray().put(row("fonts/f.otf", font).put("family", "F")))

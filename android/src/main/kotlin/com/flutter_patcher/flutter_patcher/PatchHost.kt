@@ -153,7 +153,8 @@ internal class PatchHost internal constructor(
 
     /** Who this host is, for an app that fetches its own patch files. */
     fun target(): Map<String, Any?> = synchronized(lock) {
-        mapOf("scope" to host.scope, "signed" to (host.fptcKey != null), "acceptedSeq" to store.high(fingerprint))
+        mapOf("scope" to (host.scope + ("abi" to host.runtimeAbi)),
+            "signed" to (host.fptcKey != null), "acceptedSeq" to store.high(fingerprint))
     }
 
     /**
@@ -256,7 +257,8 @@ internal class PatchHost internal constructor(
         }
         progress("finalizing", bytes.size.toLong(), bytes.size.toLong())
         check(store.root.isDirectory || store.root.mkdirs()) { "Cannot create ${store.root.name}" }
-        format.install(store.root, meta, bytes, seq)
+        format.install(store.root, meta, bytes, seq, host.runtimeAbi
+            ?: return ApplyResult.failure(ApplyErrorCode.INVALID_ARGS, "Unsupported Android ABI"))
         store.save(meta)
         return ApplyResult.SUCCESS
     }

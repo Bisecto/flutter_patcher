@@ -11,7 +11,12 @@ import '../project.dart';
 
 /// Release ABI → platform. Each is a separate release slot; iOS hosts load
 /// bytecode only, because iOS code signing forbids replacing machine code.
-const platformOfAbi = {'arm64-v8a': 'android', 'ios-arm64': 'ios'};
+const platformOfAbi = {
+  'android': 'android',
+  'armeabi-v7a': 'android',
+  'arm64-v8a': 'android',
+  'ios-arm64': 'ios',
+};
 
 /// A flavor or channel. Patch file names join them with `-`, so they have
 /// none.
@@ -103,6 +108,18 @@ class HostPolicy {
   /// Whether hosts of this policy accept only files signed by [patchKey].
   bool get signed => fields['fptc_key'] != '-';
   String get patchKey => fields['fptc_key']!;
+
+  /// An app bundle contains a distinct libapp.so for each ABI, but its Dart
+  /// bootstrap and trust key are shared. The runtime selects the matching ABI
+  /// from the explicit supported_abis list in host-trust.json.
+  HostPolicy forMultiAbiAndroid() {
+    require(
+      platformOfAbi[fields['abi']] == 'android',
+      'BUILD_CONFIG_INVALID',
+      'A multi-ABI app bundle requires an Android host policy.',
+    );
+    return HostPolicy({...fields, 'abi': 'android'});
+  }
 
   /// A policy file a developer wrote: any JSON layout, all values strings.
   /// A flutter_patcher 1.0 policy (schema 1) keeps its patch key; its root

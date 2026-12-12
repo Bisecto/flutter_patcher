@@ -7,6 +7,7 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import org.json.JSONArray
 import org.json.JSONObject
 
 /** Host policy schema 2. */
@@ -62,6 +63,25 @@ class HostTrustConfigTest {
         for (policy in rejected) {
             assertFailsWith<Exception>(policy.toString()) { HostTrustConfig.parse(trust(policy)) }
         }
+    }
+
+    @Test fun aMultiAbiBundleMustExplicitlyTrustBothArmAbis() {
+        val policy = fields + ("abi" to "android")
+        assertFailsWith<Exception> { HostTrustConfig.parse(trust(policy)) }
+        val wrapped = JSONObject(trust(policy))
+            .put("supported_abis", JSONArray(listOf("armeabi-v7a", "arm64-v8a")))
+        val host = HostTrustConfig.parse(wrapped.toString())
+        assertEquals("android", host.scope["abi"])
+        assertNull(host.runtimeAbi)
+        assertEquals(setOf("armeabi-v7a", "arm64-v8a"), host.supportedAbis)
+        val duplicate = JSONObject(trust(policy))
+            .put("supported_abis", JSONArray(listOf("arm64-v8a", "arm64-v8a")))
+        assertFailsWith<Exception> { HostTrustConfig.parse(duplicate.toString()) }
+    }
+
+    @Test fun anArm32HostDefaultsToOnlyTheArm32ProcessAbi() {
+        val host = HostTrustConfig.parse(trust(fields + ("abi" to "armeabi-v7a")))
+        assertEquals(setOf("armeabi-v7a"), host.supportedAbis)
     }
 
     @Test fun thePolicyMustBeCanonicalAndMatchItsDigest() {

@@ -62,6 +62,7 @@ void main() {
           'files': [
             {
               'role': 'engine',
+              'abi': 'arm64-v8a',
               'contents': [
                 {
                   'size': engineBytes.length,

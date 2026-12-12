@@ -44,7 +44,7 @@ Patches install only on apps built with `flutter_patcher build`, called **hosts*
 
 `build` writes the policy, together with the compile fingerprint, into the app package (`assets/flutter_patcher/host-trust.json` in the APK, or Info.plist on iOS). The device judges every patch file by this policy. Because the policy is part of the released package, a host keeps the signing mode and key it was built with, so a key added later applies only to hosts built after it.
 
-On Android, a host applies patches on Android 9 (API 28) and later, in the app's main process. On older versions the app runs as built, because the host refuses to load patches there.
+On Android, a host applies patches on API 24 and later, in the app's main process. API 24–27 support is experimental and must be validated on physical devices. Current Android engine artifacts target `arm64-v8a`; 32-bit Android is unsupported.
 
 ## Two patch strategies
 

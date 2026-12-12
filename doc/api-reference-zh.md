@@ -289,7 +289,7 @@ static Future<int?> get appVersionCode
 static Future<String> get deviceAbi
 ```
 
-设备的主 ABI：Android 上是 `Build.SUPPORTED_ABIS` 的第一项，例如 `arm64-v8a`；iOS 上是 `ios-arm64`。
+当前 App 进程使用的 ABI：Android 上是支持的 `arm64-v8a` 或 `armeabi-v7a`；iOS 上是 `ios-arm64`。32 位 App 运行在 64 位设备上时，Android ABI 可能与设备首选 ABI 不同。
 
 **异常**：无；无法读取时返回 `''`。
 

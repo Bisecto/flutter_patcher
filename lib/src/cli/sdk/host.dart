@@ -56,6 +56,10 @@ class HostIdentity {
   /// Engine release asset carrying this host's patched gen_snapshot.
   String get genSnapshotArtifact => exe('gen_snapshot-$assetHost');
 
+  /// Engine release asset for the AOT compiler for [abi] running on this host.
+  String targetGenSnapshotArtifact(String abi) =>
+      exe('gen_snapshot-$abi-$assetHost');
+
   /// SDK-relative path of a host toolchain file such as
   /// `frontend_server_aot.dart.snapshot` or `font-subset`.
   String toolchain(String name) =>
@@ -64,6 +68,16 @@ class HostIdentity {
   /// SDK-relative path where `flutter build apk` expects the AOT compiler.
   String get genSnapshotInstall =>
       'bin/cache/artifacts/engine/android-arm64-release/$toolchainDir/${exe('gen_snapshot')}';
+
+  /// SDK-relative AOT compiler path Flutter selects for an Android ABI.
+  String genSnapshotInstallFor(String abi) {
+    final directory = switch (abi) {
+      'armeabi-v7a' => 'android-arm-release',
+      'arm64-v8a' => 'android-arm64-release',
+      _ => throw ArgumentError.value(abi, 'abi'),
+    };
+    return 'bin/cache/artifacts/engine/$directory/$toolchainDir/${exe('gen_snapshot')}';
+  }
 
   String flutterLauncher(String sdkRoot) =>
       p.join(sdkRoot, 'bin', script('flutter'));
